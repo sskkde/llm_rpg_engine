@@ -31,19 +31,27 @@ import json
 import logging
 import os
 import threading
+import time
 import uuid
+from contextvars import copy_context
+from functools import wraps
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple, Literal
 
 from .turn_progress import TurnProgressEvent, emit_stage
+from .request_deadline import (
+    activate_mvp_deadline, current_request_deadline,
+    presentation_deadline_scope, response_deadline_scope,
+    remaining_provider_timeout, turn_request_scope,
+)
 from datetime import datetime
 
 TIME_ADVANCE_LLM_MODE = os.getenv("TIME_ADVANCE_LLM_MODE", "reuse")
 
-from sqlalchemy import func
+from sqlalchemy import event, func, text
 from sqlalchemy.orm import Session, sessionmaker
 from fastapi.encoders import jsonable_encoder
 
@@ -134,7 +142,13 @@ from .turn_claim import (
     compute_request_fingerprint,
     create_or_resume_claim,
 )
-from .turn_claim_runtime import DEFAULT_TURN_BUDGET_SECONDS, ClaimHeartbeat, TurnBudget
+from .turn_claim_runtime import (
+    DEFAULT_TURN_BUDGET_SECONDS,
+    ClaimHeartbeat,
+    TurnBudget,
+    fact_deadline_seconds_for,
+    turn_budget_seconds_for,
+)
 from ..storage.repositories import (
     SessionRepository,
     SessionStateRepository,
@@ -165,10 +179,16 @@ from ..llm.service import LLMService, MockLLMProvider
 # engine writes only what the last two produced.
 from ..models.action_contract import (
     AUTHORIZED_PLAYER_ACTIONS,
+    AUTHORIZED_PLAYER_ACTIONS_V3,
     NarrationV2,
     NPCActionV2,
     PlayerIntentV2,
+    PlayerIntentV3,
+    PlayerIntentParams,
     SceneEventV2,
+    TakeIntentParams,
+    UseIntentParams,
+    WaitIntentParams,
     WorldTickV2,
 )
 from ..rules.action_schema import ActorRole, normalize_production_action_type
@@ -347,6 +367,71 @@ class TurnRecoveryIncompleteError(TurnServiceError):
     code = "recovery_incomplete"
 
 
+class TurnReceiptPendingError(TurnServiceError):
+    """A commit was attempted but its durable receipt cannot yet be read."""
+
+    code = "turn_pending"
+
+    def __init__(self, session_id: str, idempotency_key: str, turn_no: int):
+        self.idempotency_key = idempotency_key
+        super().__init__("Turn commit receipt is unknown; query the original key",
+                         session_id=session_id, turn_no=turn_no)
+
+
+class StoryEndedError(TurnServiceError):
+    """A new action was attempted on a session whose terminal outcome is final.
+
+    The first terminal outcome wins; every later action is refused read-only.
+    Carries the saved outcome so the API can return it without re-adjudicating.
+    """
+
+    code = "story_ended"
+
+    def __init__(self, session_id: str, outcome: Optional[dict] = None):
+        self.outcome = outcome
+        status = (outcome or {}).get("status", "unknown")
+        reason = (outcome or {}).get("reason", "unknown")
+        super().__init__(
+            f"story already ended: {status} ({reason})",
+            session_id=session_id,
+        )
+
+
+def _read_content_outcome(db: Session, session_id: str) -> Optional[dict]:
+    """Read-only peek at a content session's terminal outcome, before any claim.
+
+    The full hash-checked run state is loaded again inside the unit of work; this
+    pre-check only short-circuits post-terminal sessions so a finished story
+    never consumes a turn number. Malformed or foreign bodies are treated as
+    "no outcome" here and still fail closed in the authoritative load.
+    """
+    from ..models.content_v2 import CONTENT_NAMESPACE
+
+    try:
+        row = (
+            db.query(SessionStateModel.global_flags_json)
+            .filter(SessionStateModel.session_id == session_id)
+            .one_or_none()
+        )
+        if not row or not isinstance(row[0], dict):
+            return None
+        body = row[0].get(CONTENT_NAMESPACE)
+        if not isinstance(body, dict) or body.get("schema_version", 1) < 2:
+            return None
+        outcome = body.get("outcome")
+        if not isinstance(outcome, dict):
+            return None
+        if outcome.get("status") not in {"succeeded", "failed"}:
+            return None
+        return {
+            "status": outcome.get("status"),
+            "reason": outcome.get("reason"),
+            "tick": outcome.get("tick"),
+        }
+    except Exception:
+        return None
+
+
 class SessionNotFoundError(TurnServiceError):
     """Raised when session is not found."""
     pass
@@ -412,6 +497,9 @@ class TurnResult:
     #: value; a recovered legacy snapshot without one reports ``None`` rather than
     #: running a fresh authorization or model call.
     action_resolution: Optional[Dict[str, Any]] = None
+    #: Rules 2 terminal outcome ({status, reason, tick}) when this turn set or
+    #: inherited one. ``None`` means the story is still ongoing.
+    content_outcome: Optional[Dict[str, Any]] = None
 
 
 def _run_async_safe(coro):
@@ -427,11 +515,24 @@ def _run_async_safe(coro):
         loop = None
     
     if loop is not None and loop.is_running():
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            future = executor.submit(asyncio.run, coro)
-            return future.result(timeout=180)
-    else:
-        return asyncio.run(coro)
+        deadline = current_request_deadline()
+        if deadline is None or not deadline.enabled:
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                return executor.submit(asyncio.run, coro).result(timeout=180)
+        try:
+            timeout = remaining_provider_timeout(180.0)
+        except Exception:
+            coro.close()
+            raise
+        executor = ThreadPoolExecutor(max_workers=1)
+        context = copy_context()
+        future = executor.submit(context.run, asyncio.run, coro)
+        try:
+            return future.result(timeout=timeout)
+        finally:
+            future.cancel()
+            executor.shutdown(wait=False, cancel_futures=True)
+    return asyncio.run(coro)
 
 
 def _is_narration_stage_enabled(db: Session) -> bool:
@@ -607,7 +708,31 @@ def _build_input_intent_context(
         "location_id": context.get("current_location_id"),
     }
     
-    return _content_public_context(db, session_id, context)
+    context = _content_public_context(db, session_id, context)
+    runtime = db.info.get("content_runtime_context")
+    if runtime is not None and runtime.rules.data.engine_rules_version >= 2:
+        state, data = runtime.state, runtime.rules.data
+        context["constraints"][1] = "动作仅限服务端提供的 move/talk/inspect/idle/wait/take/use"
+        context["available_interactions"] = [
+            {"id": key, "name": value.get("name", key), "action": value.get("action", "inspect")}
+            for key, value in sorted(data.interactions.items())
+            if value.get("location_id") == state.player_location_code
+        ]
+        context["known_lore"] = [
+            {"id": key, "name": data.lore[key].get("name", key)}
+            for key in sorted(state.subject_knowledge.get("player", set()))
+            if key in data.lore
+        ]
+        context["available_items"] = [
+            {"id": key, "name": data.items[key].get("name", key),
+             "owner_type": item.owner_type, "owner_ref": item.owner_ref}
+            for key, item in sorted(state.item_instances.items())
+            if key in data.items and (
+                item.owner_type == "player"
+                or (item.owner_type == "location" and item.owner_ref == state.player_location_code)
+            )
+        ]
+    return context
 
 
 def _build_world_context_for_turn(
@@ -736,7 +861,7 @@ def _validate_world_proposal(proposal: Any) -> Tuple[bool, List[str]]:
     return (len(errors) == 0, errors)
 
 
-_VALID_INTENT_TYPES = {"move", "talk", "inspect", "interact", "attack", "idle", "unknown", "action"}
+_VALID_INTENT_TYPES = {"move", "talk", "inspect", "interact", "attack", "idle", "unknown", "action", "wait", "take", "use"}
 _VALID_RISK_LEVELS = {"low", "medium", "high"}
 
 
@@ -1171,6 +1296,7 @@ def _execute_input_intent_stage(
     raw_input: str,
     current_location_id: Optional[str] = None,
     use_mock: bool = False,
+    contract_version: int = 2,
 ) -> LLMStageResult:
     """
     Execute the input intent LLM stage.
@@ -1250,9 +1376,10 @@ def _execute_input_intent_stage(
             pipeline.generate_player_intent_production(
                 raw_input=raw_input,
                 context=input_context,
-                prompt_template_id="input_intent_v2",
+                prompt_template_id=f"input_intent_v{contract_version}",
                 session_id=session_id,
                 turn_no=turn_no,
+                **({"contract_version": 3} if contract_version == 3 else {}),
             )
         )
 
@@ -3754,6 +3881,112 @@ def compute_state_fingerprint(db: Session, session_id: str) -> str:
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _build_structured_intent(structured_action: dict) -> "PlayerIntentV3":
+    """Build the wire contract 3 intent from a client's structured action.
+
+    The structured action is the player's explicit UI choice, not model text:
+    it is validated by the strict contract and then walks the same
+    authorization chain as any model proposal. Malformed shapes are rejected
+    before any claim-side effect other than the fingerprint row.
+    """
+    if not isinstance(structured_action, dict):
+        raise TurnValidationError("structured_action must be an object", errors=["invalid action object"])
+    action_type = structured_action.get("action_type")
+    params = structured_action.get("params")
+    if not isinstance(action_type, str) or not action_type:
+        raise TurnValidationError("structured_action.action_type is required", errors=["missing action_type"])
+    if params is not None and not isinstance(params, dict):
+        raise TurnValidationError("structured_action.params must be an object", errors=["invalid params object"])
+    params = dict(params or {})
+    try:
+        return PlayerIntentV3.model_validate({
+            "contract_version": 3,
+            "intent": {**params, "action_type": action_type},
+        })
+    except Exception as exc:
+        raise TurnValidationError(
+            "invalid structured action params", errors=[str(exc)]
+        ) from exc
+
+
+def _content_rules_v2_surface(context: Any) -> dict:
+    """Authorization surface for engine rules 2 sessions."""
+    rules = context.rules
+    data = rules.data
+    return {
+        "engine_rules_version": data.engine_rules_version,
+        "current_location_code": context.state.player_location_code,
+        "item_instances": dict(context.state.item_instances),
+        "item_definitions": {code: dict(item) for code, item in data.items.items()},
+        "interactions": {key: dict(value) for key, value in data.interactions.items()},
+        "player_knowledge": frozenset(context.state.subject_knowledge.get("player", set())),
+    }
+
+
+def _content_duration_override(
+    context: Any,
+    authorization: Any,
+    action_type: str,
+    target_location_code: Optional[str],
+) -> Optional[int]:
+    """The server-authoritative duration for a rules 2 action, or None.
+
+    Movement reads the version's route table; the other authorized actions use
+    the frozen per-class table (talk/take/use 1, targeted inspect per
+    interaction, plain observation 1). A missing route or interaction answer is
+    None so the caller refuses instead of inventing a duration.
+    """
+    rules = context.rules
+    if rules.data.engine_rules_version < 2:
+        return None
+    if action_type == "move":
+        if authorization is None or not getattr(authorization, "authorized", False):
+            return None
+        source = context.state.player_location_code
+        destination = getattr(authorization.action, "target_location_code", None)
+        if not destination:
+            return None
+        return rules.player_move_ticks(source, destination)
+    if action_type == "wait":
+        action = getattr(authorization, "action", None)
+        if action is not None and getattr(action, "wait_minutes", None) is not None:
+            return int(action.wait_minutes)
+        return 1
+    target_ref = getattr(getattr(authorization, "action", None), "target_ref", None)
+    if action_type == "inspect" and target_ref is None:
+        # A rules 2 inspect may also target an NPC (contract 2 shape); that
+        # keeps the plain one-minute local observation cost.
+        return 1
+    return rules.player_action_duration_minutes(action_type, target_ref)
+
+
+def _configure_deadline_transaction(connection) -> None:
+    deadline = current_request_deadline()
+    if deadline is None or not deadline.enabled or connection.dialect.name != "postgresql":
+        return
+    remaining = deadline.remaining()
+    milliseconds = max(1, int((remaining or 0.0) * 1000))
+    connection.execute(
+        text("SELECT set_config('statement_timeout', :statement, true), "
+             "set_config('lock_timeout', :lock, true)"),
+        {"statement": str(milliseconds), "lock": str(min(milliseconds, 5000))},
+    )
+
+
+@event.listens_for(Session, "after_begin")
+def _bound_mvp_database_waits(session, transaction, connection) -> None:
+    _configure_deadline_transaction(connection)
+
+
+def _turn_request_boundary(function):
+    @wraps(function)
+    def scoped(*args, **kwargs):
+        with turn_request_scope(started_at=kwargs.get("request_started_at")):
+            return function(*args, **kwargs)
+    return scoped
+
+
+@_turn_request_boundary
 def execute_turn_service(
     db: Session,
     session_id: str,
@@ -3765,6 +3998,8 @@ def execute_turn_service(
     request_fingerprint: Optional[str] = None,
     claim_session_factory: Optional[Callable[[], Session]] = None,
     claim_budget: Optional[TurnBudget] = None,
+    structured_action: Optional[dict] = None,
+    request_started_at: Optional[float] = None,
 ) -> TurnResult:
     """
     Execute a turn with full transaction support.
@@ -3848,15 +4083,66 @@ def execute_turn_service(
             "world carries both content_v1 and phase-3 profiles",
         )
 
-    # Claim before business preparation; turn number is assigned under its session lock.
+    # Rules 2 profiles run under the unified admission-clock deadlines: a 90s
+    # fact-commit deadline and the 115s response budget replace the legacy 600s
+    # total budget. The profile marker is read before the claim so the deadline
+    # is stored on the claim row at admission time.
+    dispatch_engine_rules_version = None
+    if content_runtime_selected and isinstance(dispatch_content_profile, dict):
+        _erv = dispatch_content_profile.get("engine_rules_version")
+        if isinstance(_erv, int) and not isinstance(_erv, bool):
+            dispatch_engine_rules_version = _erv
+
+    request_deadline = None
+    if dispatch_engine_rules_version is not None and dispatch_engine_rules_version >= 2:
+        request_deadline = activate_mvp_deadline()
+        _configure_deadline_transaction(db.connection())
+        if request_deadline.remaining("fact") <= 0:
+            raise TurnBudgetExceededError(session_id, total_seconds=90)
+
+    # Compute identity before checking terminality: the final committed turn must
+    # remain recoverable with its original key, without creating a fresh claim.
     claim_key = idempotency_key if idempotency_key is not None else str(uuid.uuid4())
     # W1b: the fingerprint is always recomputed server-side from the authoritative
-    # input (action text + the currently empty structured params, protocol v1). The
-    # ``request_fingerprint`` argument is kept only so existing clients keep working;
-    # adjudicating on it would let a caller send one forged value for two different
-    # inputs and turn a same-key/different-input conflict into a silent replay.
-    fingerprint = compute_request_fingerprint(player_input, None)
-    outcome = create_or_resume_claim(db, session_id, claim_key, fingerprint)
+    # input. Without a structured action that stays the exact legacy v1 bytes
+    # (action text + empty params). A structured action is hashed under the
+    # explicit v2 protocol, including the action and its parameters; the client
+    # value never takes part in claim adjudication either way.
+    fingerprint = (
+        compute_request_fingerprint(player_input, structured_action, protocol_version="v2")
+        if structured_action is not None
+        else compute_request_fingerprint(player_input, None)
+    )
+    if dispatch_engine_rules_version is not None and dispatch_engine_rules_version >= 2:
+        _terminal_outcome = _read_content_outcome(db, session_id)
+        if _terminal_outcome is not None:
+            saved_claim = db.query(TurnTransactionModel).filter_by(
+                session_id=session_id, idempotency_key=claim_key,
+            ).one_or_none()
+            if saved_claim is not None:
+                if saved_claim.request_fingerprint != fingerprint:
+                    raise TurnClaimConflictError("fingerprint_conflict", session_id)
+                if saved_claim.status == "committed":
+                    saved = _get_existing_turn_result(db, session_id, saved_claim.turn_no)
+                    if saved is None or saved.recovery_status == "legacy_partial":
+                        raise TurnRecoveryIncompleteError(
+                            "Committed terminal turn has no complete snapshot", session_id=session_id,
+                            turn_no=saved_claim.turn_no,
+                        )
+                    saved.idempotency_key = claim_key
+                    return saved
+            raise StoryEndedError(session_id, _terminal_outcome)
+
+    outcome = create_or_resume_claim(
+        db,
+        session_id,
+        claim_key,
+        fingerprint,
+        fact_deadline_seconds=(
+            request_deadline.remaining("fact") if request_deadline is not None
+            else fact_deadline_seconds_for(dispatch_engine_rules_version)
+        ),
+    )
     if outcome.status == ClaimStatus.NEW and outcome.token is not None:
         # Persist request metadata with the short claim transaction. The claim row
         # is otherwise read-only during the UoW, so lease takeover is not held up
@@ -3872,7 +4158,11 @@ def execute_turn_service(
     db.commit()
     if outcome.status == ClaimStatus.RESUME_COMMITTED:
         existing = _get_existing_turn_result(db, session_id, outcome.token.turn_no if outcome.token else turn_no)
-        if existing is None:
+        if existing is None or (
+            dispatch_engine_rules_version is not None
+            and dispatch_engine_rules_version >= 2
+            and existing.recovery_status == "legacy_partial"
+        ):
             raise TurnRecoveryIncompleteError(
                 "Committed turn claim has no complete player_turn result snapshot",
                 session_id=session_id,
@@ -3900,14 +4190,27 @@ def execute_turn_service(
     heartbeat: Optional[ClaimHeartbeat] = None
     # Service-level budget for this turn: one monotonic deadline that covers every
     # channel (REST and SSE share this entry point) and the model-call wait inside it.
-    budget = claim_budget if claim_budget is not None else TurnBudget(DEFAULT_TURN_BUDGET_SECONDS)
+    # New profiles use the 115s unified response budget instead of the legacy 600s.
+    budget = (
+        claim_budget
+        if claim_budget is not None
+        else TurnBudget(
+            request_deadline.remaining("fact") if request_deadline is not None
+            else turn_budget_seconds_for(dispatch_engine_rules_version)
+        )
+    )
     # Tracks whether the single authoritative db.commit() was already attempted, so the
     # failure path can tell "receipt unknown" apart from "never tried to commit".
     authoritative_commit_attempted = False
 
     def _stop_heartbeat() -> None:
         if heartbeat is not None:
-            heartbeat.stop()
+            deadline = current_request_deadline()
+            if deadline is None or not deadline.enabled:
+                heartbeat.stop()
+            else:
+                timeout = min(10.0, deadline.remaining("response"))
+                heartbeat.stop(timeout=max(0.0, timeout))
 
     def _rollback_turn_uow(error: Exception) -> None:
         nonlocal turn_uow
@@ -4083,17 +4386,37 @@ def execute_turn_service(
         # preparation writes pending, so this rollback only closes the read transaction.
         _end_read_transaction(db)
         
-        # Step 5: Execute input intent LLM stage (before deterministic parsing)
+        # Step 5: Execute input intent LLM stage (before deterministic parsing).
+        # A structured action is the player's explicit UI choice: it never goes
+        # through the intent model, and its contract 3 DTO walks the identical
+        # authorization chain below.
         _emit("input_intent", "started")
-        input_intent_result = _execute_input_intent_stage(
-            db=db,
-            session_id=session_id,
-            turn_no=turn_no,
-            canonical_state=canonical_state,
-            raw_input=player_input,
-            current_location_id=current_location_id,
-            use_mock=use_mock,
-        )
+        if structured_action is not None and content_runtime_selected:
+            structured_intent = _build_structured_intent(structured_action)
+            input_intent_result = LLMStageResult(
+                stage_name="input_intent",
+                enabled=False,
+                timeout=0.0,
+                accepted=True,
+                parsed_proposal={
+                    "intent_type": structured_intent.intent.action_type,
+                    "intent": structured_intent.intent.model_dump(mode="json"),
+                    "source": "structured_action",
+                },
+            )
+            input_intent_result.contract = structured_intent
+        else:
+            input_intent_result = _execute_input_intent_stage(
+                db=db,
+                session_id=session_id,
+                turn_no=turn_no,
+                canonical_state=canonical_state,
+                raw_input=player_input,
+                current_location_id=current_location_id,
+                use_mock=use_mock,
+                **({"contract_version": 3} if dispatch_engine_rules_version is not None
+                   and dispatch_engine_rules_version >= 2 else {}),
+            )
         _emit("input_intent", "completed")
 
         # Record the intent validation outcome. The production intent was already
@@ -4144,7 +4467,11 @@ def execute_turn_service(
             input_intent_result.accepted
             and input_intent_result.parsed_proposal
             and input_intent_result.parsed_proposal.get("needs_clarification") is True
-            and _clarification_intent_type in AUTHORIZED_PLAYER_ACTIONS
+            and _clarification_intent_type in (
+                AUTHORIZED_PLAYER_ACTIONS_V3
+                if dispatch_engine_rules_version is not None and dispatch_engine_rules_version >= 2
+                else AUTHORIZED_PLAYER_ACTIONS
+            )
         ):
             proposed_question = input_intent_result.parsed_proposal.get(
                 "clarification_question"
@@ -4223,8 +4550,19 @@ def execute_turn_service(
             current_location_id=current_location_id,
             visible_npc_ids={npc["npc_id"] for npc in _get_visible_npcs(db, session_id, current_location_id)},
         )
+        if content_runtime_context is not None:
+            _surface = _content_rules_v2_surface(content_runtime_context)
+            auth_context = replace(
+                auth_context,
+                content_engine_rules_version=_surface["engine_rules_version"],
+                content_current_location_code=_surface["current_location_code"],
+                content_item_instances=_surface["item_instances"],
+                content_item_definitions=_surface["item_definitions"],
+                content_interactions=_surface["interactions"],
+                content_player_knowledge=_surface["player_knowledge"],
+            )
 
-        intent_contract: Optional[PlayerIntentV2] = None
+        intent_contract: Optional[Any] = None
         if input_intent_result.accepted and input_intent_result.contract is not None:
             intent_contract = input_intent_result.contract  # type: ignore[assignment]
             input_intent_metadata = input_intent_result.parsed_proposal
@@ -4571,11 +4909,17 @@ def execute_turn_service(
             # codec; only its cursor/rule source differs from the phase-3 context.
             from .world_advancer import WorldAdvancer
 
+            _content_rules_v2 = content_runtime_context.rules.data.engine_rules_version >= 2
+
             def _classify_content_action(value: Optional[str]) -> str:
                 normalized = (value or "").strip().lower()
                 if normalized in {"move", "follow"}:
                     return PlayerActionKind.MOVE
                 if normalized in {"wait", "idle", "action", "inspect"}:
+                    return PlayerActionKind.IDLE
+                if _content_rules_v2 and normalized in {"take", "use", "talk"}:
+                    # Rules 2 item/dialog actions are interruptible completion-step
+                    # actions: 1-minute continuous work, not an instant event.
                     return PlayerActionKind.IDLE
                 return PlayerActionKind.INSTANT
 
@@ -4596,11 +4940,30 @@ def execute_turn_service(
             _target_code = None
             if _admitted and movement_result is not None and movement_result.success:
                 _target_code = movement_result.new_location_code
+            # Rules 2 durations are the server's authority: movement reads the
+            # version's route table and the other classes use the frozen table.
+            # The model-proposed elapsed minutes are ignored for these classes.
+            _content_duration = _content_duration_override(
+                content_runtime_context,
+                input_intent_result.authorization,
+                action_type,
+                _target_code,
+            )
+            _content_target_ref = None
+            _authorized_action = getattr(input_intent_result.authorization, "action", None)
+            if _authorized_action is not None:
+                _content_target_ref = getattr(_authorized_action, "target_ref", None)
+            if _content_duration is not None:
+                _accepted_elapsed = int(_content_duration)
+            else:
+                _accepted_elapsed = _validator_result.accepted_elapsed_minutes
             content_player_action = build_player_action_spec(
                 content_adjudication_context,
                 action_type=action_type,
-                duration_minutes=_validator_result.accepted_elapsed_minutes,
+                duration_minutes=_accepted_elapsed,
                 target_location_code=_target_code,
+                target_ref=_content_target_ref,
+                target_actor_code=getattr(_authorized_action, "target_actor_code", None),
                 refused=not _admitted,
                 detail_code=(
                     str(player_action_resolution.detail_code)
@@ -5590,6 +5953,11 @@ def execute_turn_service(
             "world_progression": world_progression,
             "world_fallback_reason": world_fallback_reason,
             "time_advance_result": time_advance_result,
+            "content_outcome": (
+                dict(content_result.final_state.terminal_outcome)
+                if content_result is not None and content_result.final_state.terminal_outcome
+                else None
+            ),
             "player_state": player_state,
             "events_committed": 1,
             "actions_committed": 1 if movement_result and movement_result.success else 0,
@@ -5617,6 +5985,11 @@ def execute_turn_service(
                 "time_advance_result": time_advance_result,
                 "presentation_version": 0,
                 "action_resolution": action_resolution_summary,
+                "content_outcome": (
+                    dict(content_result.final_state.terminal_outcome)
+                    if content_result is not None and content_result.final_state.terminal_outcome
+                    else None
+                ),
             },
         }
         snapshot = updated_result_json["turn_result_v1"]
@@ -5698,20 +6071,21 @@ def execute_turn_service(
         # may narration invoke a model; it receives the preparation-frozen context.
         _emit("narration", "started")
         try:
-            narration_result = _execute_narration_stage(
-                db=db,
-                session_id=session_id,
-                turn_no=turn_no,
-                canonical_state=canonical_state,
-                player_input=player_input,
-                action_type=action_type,
-                movement_result=movement_result,
-                state_deltas=state_deltas,
-                current_location_id=current_location_id,
-                npc_reactions=None,
-                use_mock=use_mock,
-                frozen_context=frozen_narration_context,
-            )
+            with presentation_deadline_scope():
+                narration_result = _execute_narration_stage(
+                    db=db,
+                    session_id=session_id,
+                    turn_no=turn_no,
+                    canonical_state=canonical_state,
+                    player_input=player_input,
+                    action_type=action_type,
+                    movement_result=movement_result,
+                    state_deltas=state_deltas,
+                    current_location_id=current_location_id,
+                    npc_reactions=None,
+                    use_mock=use_mock,
+                    frozen_context=frozen_narration_context,
+                )
         except Exception as narration_error:
             logger.warning("Post-commit narration failed: %s", narration_error)
             narration_result = LLMStageResult(
@@ -5751,42 +6125,43 @@ def execute_turn_service(
 
         # Post-commit stage audit is an independent short transaction. Do not
         # rewrite the fact event's llm_stages JSON with this presentation result.
-        audit_db = sessionmaker(
-            bind=db.get_bind(), autoflush=False, expire_on_commit=False
-        )()
-        try:
-            if post_commit_leak_validation is not None and not post_commit_leak_validation.is_valid:
-                _create_validation_report(
+        with response_deadline_scope():
+            audit_db = sessionmaker(
+                bind=db.get_bind(), autoflush=False, expire_on_commit=False
+            )()
+            try:
+                if post_commit_leak_validation is not None and not post_commit_leak_validation.is_valid:
+                    _create_validation_report(
+                        db=audit_db,
+                        transaction_id=transaction_id,
+                        session_id=session_id,
+                        turn_no=turn_no,
+                        scope="narration_leak_validation",
+                        is_valid=False,
+                        errors_json=post_commit_leak_validation.errors,
+                        warnings_json=post_commit_leak_validation.warnings,
+                    )
+                _create_llm_stage_results_for_turn(
                     db=audit_db,
                     transaction_id=transaction_id,
                     session_id=session_id,
                     turn_no=turn_no,
-                    scope="narration_leak_validation",
-                    is_valid=False,
-                    errors_json=post_commit_leak_validation.errors,
-                    warnings_json=post_commit_leak_validation.warnings,
+                    llm_stage_results=[narration_result],
                 )
-            _create_llm_stage_results_for_turn(
-                db=audit_db,
-                transaction_id=transaction_id,
-                session_id=session_id,
-                turn_no=turn_no,
-                llm_stage_results=[narration_result],
-            )
-            audit_db.commit()
-        except Exception as audit_error:
-            audit_db.rollback()
-            logger.warning("Failed to persist post-commit narration audit: %s", audit_error)
-        finally:
-            audit_db.close()
+                audit_db.commit()
+            except Exception as audit_error:
+                audit_db.rollback()
+                logger.warning("Failed to persist post-commit narration audit: %s", audit_error)
+            finally:
+                audit_db.close()
 
-        presentation_finalized = _finalize_turn_presentation(
-            db, event.id, claim_token, final_narration, final_recommended_actions,
-            narration_event_id=narration_event_id,
-        )
-        if not presentation_finalized:
-            final_narration = narration
-            final_recommended_actions = deterministic_recommended_actions
+            presentation_finalized = _finalize_turn_presentation(
+                db, event.id, claim_token, final_narration, final_recommended_actions,
+                narration_event_id=narration_event_id,
+            )
+            if not presentation_finalized:
+                final_narration = narration
+                final_recommended_actions = deterministic_recommended_actions
 
         # Step 22: Return the same durable presentation snapshot used by retries and SSE.
         return TurnResult(
@@ -5808,6 +6183,7 @@ def execute_turn_service(
             recovery_status="complete",
             presentation_version=1 if presentation_finalized else 0,
             action_resolution=action_resolution_summary,
+            content_outcome=snapshot.get("content_outcome"),
         )
     
     except Exception as e:
@@ -5815,7 +6191,15 @@ def execute_turn_service(
         # short transaction cannot race a heartbeat that still owns the row.
         _stop_heartbeat()
         _rollback_turn_uow(e)
-        if authoritative_commit_attempted and _claim_row_is_committed(db, claim_token):
+        receipt_state = False
+        if authoritative_commit_attempted:
+            with response_deadline_scope():
+                receipt_state = _claim_row_is_committed(db, claim_token)
+        if receipt_state is None:
+            # A failed read is not evidence of rollback. Do not even attempt the
+            # abort CAS when the commit receipt remains unknown.
+            raise TurnReceiptPendingError(session_id, claim_key, claim_token.turn_no) from e
+        if receipt_state is True:
             # The authoritative db.commit() raised, so the durable receipt is unknown:
             # the facts may or may not be committed. Never guess — neither by replaying
             # the turn nor by blindly marking the claim aborted (which would hide
@@ -5858,15 +6242,11 @@ def execute_turn_service(
         db.info.pop("content_tick_positions", None)
 
 
-def _claim_row_is_committed(db: Session, token) -> bool:
-    """Confirm an uncertain commit receipt by re-reading the claim row.
+def _claim_row_is_committed(db: Session, token) -> Optional[bool]:
+    """Return committed / definitely not committed / unknown for this exact token.
 
-    Only used after the authoritative ``db.commit()`` raised. The Session is rolled
-    back first so the read starts a fresh transaction and reflects durable state
-    instead of the failed transaction's identity map. A missing row or a read error
-    reports "not committed", which keeps the conservative abort path: the abort CAS
-    itself still requires the full token, ``pending`` status and a live lease, so a
-    taken-over or already-committed row is never overwritten.
+    Missing rows, mismatched generations, and read errors are unknown, never
+    evidence that it is safe to abort or execute the input again.
     """
     try:
         db.rollback()
@@ -5877,22 +6257,29 @@ def _claim_row_is_committed(db: Session, token) -> bool:
             id=token.transaction_id,
             session_id=token.session_id,
         ).one_or_none()
-        return (
-            row is not None
-            and row.status == "committed"
-            and row.fencing_generation == token.generation
+        if row is None or not (
+            row.fencing_generation == token.generation
             and row.idempotency_key == token.idempotency_key
             and row.request_fingerprint == token.request_fingerprint
             and row.turn_no == token.turn_no
-        )
+        ):
+            return None
+        if row.status == "committed":
+            return True
+        if row.status in {"pending", "aborted"}:
+            return False
+        return None
     except Exception:
-        db.rollback()
+        try:
+            db.rollback()
+        except Exception:
+            logger.warning("Rollback after receipt probe also failed", exc_info=True)
         logger.warning(
             "Could not confirm the commit receipt for claim %s",
             token.transaction_id,
             exc_info=True,
         )
-        return False
+        return None
 
 
 def _finalize_turn_presentation(
@@ -6021,6 +6408,10 @@ def _get_existing_turn_result(
             snapshot.get("action_resolution")
             if isinstance(snapshot.get("action_resolution"), dict)
             else None
+        ),
+        content_outcome=(
+            snapshot.get("content_outcome")
+            if isinstance(snapshot.get("content_outcome"), dict) else None
         ),
     )
 
@@ -6189,6 +6580,14 @@ def _commit_clarification_turn(
         presentation_version=1 if finalized else 0,
         action_resolution=clarification_resolution,
     )
+
+
+def _turn_content_outcome(db: Session, session_id: str) -> Optional[Dict[str, Any]]:
+    """Post-commit outcome read for the turn result (still inside this UoW)."""
+    try:
+        return _read_content_outcome(db, session_id)
+    except Exception:
+        return None
 
 
 def _parse_player_input(player_input: str) -> Tuple[str, Optional[str]]:

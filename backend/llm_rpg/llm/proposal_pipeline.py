@@ -20,6 +20,7 @@ from typing import Any, Callable, Dict, List, Optional, Type, TypeVar, Union
 
 from pydantic import BaseModel, ValidationError
 
+from ..models.action_contract import PRODUCTION_CONTRACT_VERSION_V3, PlayerIntentV3
 from ..models.proposals import (
     AnyProposal,
     InputIntentProposal,
@@ -41,7 +42,12 @@ from ..models.proposals import (
 from .service import LLMService, LLMMessage, LLMResponse, StreamingNotSupportedError
 from .parsers import OutputParser
 from .repair import RetryRepairHandler, RepairAuditRecord, RepairStatus as RepairHandlerStatus
-from .strict_contract import ContractReasonCode, ContractViolation, validate_production_contract
+from .strict_contract import (
+    ContractReasonCode,
+    ContractViolation,
+    parse_strict_json,
+    validate_production_contract,
+)
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -93,8 +99,8 @@ class ProductionContractOutcome:
 
     Exactly one of ``contract`` / ``reason_code`` is meaningful:
 
-    * ``contract`` is the validated ``contract_version=2`` DTO, or ``None`` when
-      the output was rejected.
+    * ``contract`` is the server-selected validated player-intent v2/v3 DTO (or
+      another production DTO), or ``None`` when the output was rejected.
     * ``reason_code`` is a stable :class:`ContractReasonCode` value, or
       ``contract_unavailable`` when no model output was obtained at all
       (timeout/provider error). ``detail`` is restricted-audit detail.
@@ -138,6 +144,42 @@ _STRICT_RULES = """严格遵守以下输出契约（contract_version=2）：
 - 不得输出 state_deltas、effects、success、damage、reward、hp、relationship、time、actor、
   session、turn、source、audit、permission、role 等执行或权限字段。
 - 布尔值用 true/false，空值用 null，字符串用双引号，禁止注释与尾随逗号。"""
+
+_STRICT_RULES_V3 = """严格遵守以下输出契约（contract_version=3）：
+- 只输出一个完整 JSON 对象，不要输出解释、前后缀文字或多个对象。
+- 必须包含 "contract_version": 3。
+- 不得输出契约未列出的任何字段（顶层或嵌套都不允许）。
+- 不得输出 state_deltas、effects、success、damage、reward、hp、relationship、time、actor、
+  session、turn、source、audit、permission、role 等执行或权限字段。
+- 只能从本提示列出的 stable id 中选目标；目标权限与效果由服务端验证。
+- 布尔值用 true/false，空值用 null，字符串用双引号，禁止注释与尾随逗号。"""
+
+
+def _validate_explicit_version_contract(
+    raw: Optional[str], model_cls: Type[BaseModel], expected_version: int
+) -> BaseModel:
+    """Strictly parse a server-selected contract version without changing v2 defaults."""
+    payload = parse_strict_json(raw)
+    if not isinstance(payload, dict):
+        raise ContractViolation(
+            ContractReasonCode.SCHEMA_VIOLATION,
+            f"top-level value must be a JSON object, got {type(payload).__name__}",
+        )
+    version = payload.get("contract_version")
+    if type(version) is not int or version != expected_version:
+        raise ContractViolation(
+            ContractReasonCode.VERSION_MISMATCH,
+            f"expected contract_version={expected_version}, got {version!r}",
+        )
+    try:
+        return model_cls.model_validate(payload)
+    except ValidationError as exc:
+        errors = exc.errors()
+        detail = "; ".join(
+            f"{'/'.join(str(part) for part in err.get('loc', ()))}: {err.get('msg')}"
+            for err in errors[:5]
+        )
+        raise ContractViolation(ContractReasonCode.SCHEMA_VIOLATION, detail) from exc
 
 
 def build_player_intent_prompt_v2(
@@ -200,6 +242,78 @@ def build_player_intent_prompt_v2(
         LLMMessage(role="system", content=system),
         LLMMessage(role="user", content=user),
     ]
+
+
+def build_player_intent_prompt_v3(
+    raw_input: str,
+    context: Dict[str, Any],
+) -> List[LLMMessage]:
+    """Build a rules-2-only intent prompt from server-filtered target lists."""
+    locations = context.get("available_locations") or []
+    visible_npcs = context.get("visible_npcs") or []
+    interactions = context.get("available_interactions") or []
+    known_lore = context.get("known_lore") or []
+    available_items = context.get("available_items") or []
+
+    def lines(entries: Any, *, id_key: str, name_key: str = "name", extra_key: str = "") -> str:
+        rendered = []
+        if isinstance(entries, (list, tuple)):
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                entry_id = entry.get(id_key)
+                name = entry.get(name_key)
+                if not isinstance(entry_id, str) or not entry_id:
+                    continue
+                suffix = f' {extra_key}="{entry.get(extra_key)}"' if extra_key and entry.get(extra_key) else ""
+                rendered.append(f'- id="{entry_id}" name="{name if isinstance(name, str) else entry_id}"{suffix}')
+        return "\n".join(rendered) or "- （无可用目标）"
+
+    location_lines = lines(locations, id_key="id")
+    npc_lines = lines(visible_npcs, id_key="npc_id")
+    interaction_lines = lines(interactions, id_key="id", extra_key="action")
+    lore_lines = lines(known_lore, id_key="id")
+    item_lines = lines(available_items, id_key="id", extra_key="owner_type")
+
+    system = (
+        "你是文字RPG的受限意图解析器，只把玩家输入映射为一个已授权候选动作；权限与效果由服务端验证。\n"
+        "contract_version 由服务端选择，必须原样输出3；不得尝试更换版本或输出效果、状态、时间以外的执行字段。\n"
+        f"{_STRICT_RULES_V3}"
+    )
+    user = f"""玩家输入: {raw_input}
+
+当前地点 code: {context.get("current_location_code")}（id: {context.get("current_location_id")})
+可选地点:
+{location_lines}
+当前可见 NPC（target_npc_id 使用这里的 session-state id）:
+{npc_lines}
+当前地点可检查的交互:
+{interaction_lines}
+玩家已经获知、可以出示的 lore（只能选择这里的 id）:
+{lore_lines}
+当前可取或已持有的物品:
+{item_lines}
+
+输出格式:
+{{
+  "contract_version": 3,
+  "intent": {{"action_type": "inspect", "interaction_id": "<交互 id 或 null>", "target_npc_id": null}},
+  "needs_clarification": false,
+  "clarification_question": null,
+  "confidence": 0.0
+}}
+
+action_type 的严格形状:
+- move:   {{"action_type":"move","target_location_id":"<可选地点 id>"}}
+- talk:   {{"action_type":"talk","target_npc_id":"<可见 NPC id>","evidence_lore_id":"<已获知 lore id 或 null>","topic":"<话题或 null>"}}；必须指明目标 NPC。
+- inspect:{{"action_type":"inspect","interaction_id":"<当前交互 id 或 null>","target_npc_id":"<可见 NPC id 或 null>"}}；interaction_id 与 target_npc_id 最多填一个。
+- idle:   {{"action_type":"idle"}}
+- wait:   {{"action_type":"wait","duration_minutes":<1..60 的整数或 null>}}
+- take:   {{"action_type":"take","target_item_id":"<当前地点可取物品 id>"}}
+- use:    {{"action_type":"use","target_item_id":"<玩家持有且可使用的物品 id>"}}
+- attack/interact/action/unknown: 只能输出对应的受限 unsupported 形状，不得模拟效果。
+仅当用户明确说要把已获知的证据告诉某人时才填写 evidence_lore_id；不得凭空声称已取得证据。"""
+    return [LLMMessage(role="system", content=system), LLMMessage(role="user", content=user)]
 
 
 def build_npc_action_prompt_v2(
@@ -1133,8 +1247,10 @@ NPC上下文: {npc_context}
         prompt_template_id: Optional[str] = None,
         session_id: Optional[str] = None,
         turn_no: int = 0,
+        model_cls: Optional[Type[BaseModel]] = None,
+        expected_contract_version: Optional[int] = None,
     ) -> ProductionContractOutcome:
-        """Call the model and validate its output against the v2 contract.
+        """Call the model and validate its output against the selected contract.
 
         Args:
             proposal_type: Production proposal key (``input_intent``,
@@ -1143,6 +1259,9 @@ NPC上下文: {npc_context}
             prompt_template_id: Template id, recorded for audit only.
             session_id: Game session id, recorded for audit only.
             turn_no: Turn number, recorded for audit only.
+            model_cls: Optional server-selected DTO for a versioned contract.
+            expected_contract_version: Optional server-selected version; never
+                inferred from or trusted from model output.
 
         Returns:
             A :class:`ProductionContractOutcome`. Never raises for a bad model
@@ -1179,7 +1298,16 @@ NPC上下文: {npc_context}
         raw_output = response.content or ""
 
         try:
-            contract = validate_production_contract(proposal_type, raw_output)
+            if expected_contract_version is None:
+                contract = validate_production_contract(
+                    proposal_type, raw_output, model_cls=model_cls
+                )
+            else:
+                if model_cls is None:
+                    raise ValueError("model_cls is required for an explicit contract version")
+                contract = _validate_explicit_version_contract(
+                    raw_output, model_cls, expected_contract_version
+                )
         except ContractViolation as violation:
             return ProductionContractOutcome(
                 reason_code=violation.code.value,
@@ -1207,14 +1335,32 @@ NPC上下文: {npc_context}
         prompt_template_id: Optional[str] = None,
         session_id: Optional[str] = None,
         turn_no: int = 0,
+        contract_version: int = 2,
     ) -> ProductionContractOutcome:
-        """Production player-intent proposal (``PlayerIntentV2``)."""
+        """Generate one server-selected v2 or v3 player-intent contract.
+
+        The default remains the exact historical contract 2 path. Contract 3 is
+        selected only by the caller from the authoritative profile, never from
+        the raw model response.
+        """
+        if type(contract_version) is not int or contract_version not in (2, PRODUCTION_CONTRACT_VERSION_V3):
+            raise ValueError("unsupported player-intent contract version")
+        if contract_version == 2:
+            return await self.generate_production_proposal(
+                proposal_type="input_intent",
+                prompt_messages=build_player_intent_prompt_v2(raw_input, context),
+                prompt_template_id=prompt_template_id,
+                session_id=session_id,
+                turn_no=turn_no,
+            )
         return await self.generate_production_proposal(
             proposal_type="input_intent",
-            prompt_messages=build_player_intent_prompt_v2(raw_input, context),
-            prompt_template_id=prompt_template_id,
+            prompt_messages=build_player_intent_prompt_v3(raw_input, context),
+            prompt_template_id="input_intent_v3",
             session_id=session_id,
             turn_no=turn_no,
+            model_cls=PlayerIntentV3,
+            expected_contract_version=PRODUCTION_CONTRACT_VERSION_V3,
         )
 
     async def generate_npc_action_production(

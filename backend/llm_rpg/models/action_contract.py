@@ -1,4 +1,4 @@
-"""Strict production output contract (contract_version=2) for LLM proposals.
+"""Strict production output contracts (v2 and rules-2 player-intent v3).
 
 This module is the *production wire schema* for every model-generated proposal
 that reaches the authoritative turn path. It is deliberately separate from
@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from typing import Annotated, List, Literal, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 #: Version stamped into every production proposal.
 PRODUCTION_CONTRACT_VERSION = 2
@@ -84,6 +84,29 @@ class InspectIntentParams(StrictContractModel):
     target_npc_id: Optional[str] = Field(default=None, max_length=MAX_ID_CHARS)
 
 
+class TalkIntentParamsV3(StrictContractModel):
+    """Rules-2 talk addressed to one visible NPC, optionally presenting known lore."""
+
+    action_type: Literal["talk"]
+    target_npc_id: str = Field(..., min_length=1, max_length=MAX_ID_CHARS)
+    evidence_lore_id: Optional[str] = Field(default=None, min_length=1, max_length=MAX_ID_CHARS)
+    topic: Optional[str] = Field(default=None, max_length=MAX_TOPIC_CHARS)
+
+
+class InspectIntentParamsV3(StrictContractModel):
+    """Rules-2 inspect may target one declared local interaction or visible NPC."""
+
+    action_type: Literal["inspect"]
+    interaction_id: Optional[str] = Field(default=None, min_length=1, max_length=MAX_ID_CHARS)
+    target_npc_id: Optional[str] = Field(default=None, min_length=1, max_length=MAX_ID_CHARS)
+
+    @model_validator(mode="after")
+    def reject_ambiguous_target(self):
+        if self.interaction_id is not None and self.target_npc_id is not None:
+            raise ValueError("inspect may target an interaction or NPC, not both")
+        return self
+
+
 class IdleIntentParams(StrictContractModel):
     """Wait. The engine owns the duration; the wire carries no duration."""
 
@@ -119,6 +142,68 @@ class PlayerIntentV2(StrictContractModel):
         default=None, max_length=MAX_CLARIFICATION_CHARS
     )
     confidence: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
+# ---------------------------------------------------------------------------
+# Wire contract 3: server-selected player intent for engine rules 2 sessions,
+# used by both structured actions and the strict natural-language parser. Contract
+# 2 payloads keep their exact old validation semantics.
+# ---------------------------------------------------------------------------
+
+PRODUCTION_CONTRACT_VERSION_V3 = 3
+
+#: Actions a rules 2 profile additionally authorizes over wire contract 3.
+AUTHORIZED_PLAYER_ACTIONS_V3 = ("move", "talk", "inspect", "idle", "wait", "take", "use")
+
+
+class WaitIntentParams(StrictContractModel):
+    """Wait a server-bounded whole-minute duration. Unset means one minute."""
+
+    action_type: Literal["wait"]
+    # StrictInt keeps booleans and fractional floats out: the wire carries
+    # whole minutes only.
+    duration_minutes: Optional[StrictInt] = Field(default=None, ge=1, le=60)
+
+
+class TakeIntentParams(StrictContractModel):
+    """Take one designated item present at the player's current location."""
+
+    action_type: Literal["take"]
+    target_item_id: Optional[str] = Field(default=None, max_length=MAX_ID_CHARS)
+
+
+class UseIntentParams(StrictContractModel):
+    """Use one designated item currently owned by the player."""
+
+    action_type: Literal["use"]
+    target_item_id: Optional[str] = Field(default=None, max_length=MAX_ID_CHARS)
+
+
+PlayerIntentParamsV3 = Annotated[
+    Union[
+        MoveIntentParams,
+        TalkIntentParamsV3,
+        InspectIntentParamsV3,
+        IdleIntentParams,
+        WaitIntentParams,
+        TakeIntentParams,
+        UseIntentParams,
+        UnsupportedIntentParams,
+    ],
+    Field(discriminator="action_type"),
+]
+
+
+class PlayerIntentV3(StrictContractModel):
+    """Player-intent proposal for engine rules 2 sessions."""
+
+    contract_version: Literal[3]
+    intent: PlayerIntentParamsV3
+    needs_clarification: bool = False
+    clarification_question: Optional[str] = Field(
+        default=None, max_length=MAX_CLARIFICATION_CHARS
+    )
+    confidence: float = Field(default=1.0, ge=0.0, le=1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -257,6 +342,7 @@ def production_contract_model(proposal_type: str) -> type[StrictContractModel]:
 
 __all__ = [
     "PRODUCTION_CONTRACT_VERSION",
+    "PRODUCTION_CONTRACT_VERSION_V3",
     "MAX_REFERENCED_EVENTS",
     "MAX_RECOMMENDED_ACTIONS",
     "MAX_DISPLAY_HINT_CHARS",
@@ -279,6 +365,14 @@ __all__ = [
     "UnsupportedIntentParams",
     "PlayerIntentParams",
     "PlayerIntentV2",
+    "AUTHORIZED_PLAYER_ACTIONS_V3",
+    "WaitIntentParams",
+    "TakeIntentParams",
+    "UseIntentParams",
+    "TalkIntentParamsV3",
+    "InspectIntentParamsV3",
+    "PlayerIntentParamsV3",
+    "PlayerIntentV3",
     "NPCObserveParams",
     "NPCIdleParams",
     "NPCTalkParams",

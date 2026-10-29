@@ -113,6 +113,7 @@ class LocationListItem(BaseModel):
 
 class NPCPresent(BaseModel):
     npc_id: str
+    session_npc_id: Optional[str] = None
     name: str
     mood: Optional[str] = None
     status_flags: Optional[dict] = None
@@ -178,6 +179,7 @@ def get_current_location(
     npcs_present = [
         NPCPresent(
             npc_id=npc.npc_template_id,
+            session_npc_id=npc.id,
             name=getattr(npc.npc_template, "name", npc.npc_template_id) if npc.npc_template else npc.npc_template_id,
             mood=(None if content_visibility is not None else getattr(npc, "short_memory_summary", None)),
             status_flags=(
@@ -276,6 +278,7 @@ def get_location_detail(
         npcs_present = [
             NPCPresent(
                 npc_id=npc.npc_template_id,
+                session_npc_id=npc.id if is_current else None,
                 name=getattr(npc.npc_template, "name", npc.npc_template_id) if npc.npc_template else npc.npc_template_id,
                 mood=None,
                 status_flags=project_content_public_status(npc.status_flags),
@@ -307,6 +310,7 @@ def get_location_detail(
         npcs_present = [
             NPCPresent(
                 npc_id=npc.npc_template_id,
+                session_npc_id=npc.id if is_current else None,
                 name=getattr(npc.npc_template, "name", npc.npc_template_id) if npc.npc_template else npc.npc_template_id,
                 mood=getattr(npc, "short_memory_summary", None),
                 status_flags=npc.status_flags,

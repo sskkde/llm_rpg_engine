@@ -13,9 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..content.compiler import CompiledBundle, compile_pack_v2, compute_runtime_hash
-from ..content.loader_v2 import capture_pack_bytes, compute_source_hash, load_pack_v2
-from ..content.validator_v2 import validate_pack_v2
+from ..content.compiler import CompiledBundle, compile_pack, compute_runtime_hash
+from ..content.loader_v2 import capture_pack_bytes, compute_source_hash, load_pack_from_files
 from ..models.content_v2 import ContentV2Error
 from ..storage.models import (
     ItemTemplateModel,
@@ -62,21 +61,20 @@ def _content_error(error: ContentV2Error) -> ContentPublishError:
     return ContentPublishError(error.code, error.message, path=error.path)
 
 
-def _load_captured_pack(pack_dir: Path, files: Mapping[str, bytes]):
-    """Parse a private copy of the one captured source snapshot.
+def load_pack_files(files: Mapping[str, bytes]):
+    """Parse one captured source snapshot (schema 2 or 3) from bytes.
 
-    ``load_pack_v2`` owns its own capture API. Copying the captured bytes into a
-    temporary directory lets it perform its normal strict parse without ever
-    rereading a mutable authoring directory after its source hash was computed.
+    The bytes are the single captured input: the loader never rereads a mutable
+    authoring directory after the source hash was computed.
     """
-    with tempfile.TemporaryDirectory(prefix="content-v1-captured-") as temp_dir:
-        captured_dir = Path(temp_dir)
-        for filename, content in files.items():
-            (captured_dir / filename).write_bytes(content)
-        try:
-            return load_pack_v2(captured_dir)
-        except ContentV2Error as error:
-            raise _content_error(error) from error
+    try:
+        return load_pack_from_files(files)
+    except ContentV2Error as error:
+        raise _content_error(error) from error
+
+
+def _load_captured_pack(pack_dir: Path, files: Mapping[str, bytes]):
+    return load_pack_files(files)
 
 
 def _counts(pack) -> dict[str, int]:
@@ -94,16 +92,18 @@ def _counts(pack) -> dict[str, int]:
         "knowledge_rules": len(pack.knowledge_rules),
         "plot_beats": len(pack.plot_beats),
         "factions": len(pack.factions),
+        "lore": len(getattr(pack, "lore", ()) or ()),
+        "interactions": len(getattr(pack, "interactions", ()) or ()),
+        "initial_beliefs": len(getattr(pack, "initial_beliefs", ()) or ()),
+        "outcomes": len(getattr(pack, "outcomes", ()) or ()),
+        "abilities": len(getattr(pack, "abilities", ()) or ()),
+        "events": len(getattr(pack, "events", ()) or ()),
     }
 
 
 def _compile(pack, source_hash: str) -> CompiledBundle:
-    issues = validate_pack_v2(pack)
-    if issues:
-        issue = issues[0]
-        raise ContentPublishError(issue.code, issue.message, path=issue.path)
     try:
-        return compile_pack_v2(pack, source_hash=source_hash)
+        return compile_pack(pack, source_hash=source_hash)
     except ContentV2Error as error:
         raise _content_error(error) from error
 
@@ -230,6 +230,7 @@ def _check_existing_binding(db: Session, spv: StoryPackageVersionModel) -> str:
         or not isinstance(profile, dict)
         or profile.get("id") != "content_v1"
         or profile.get("runtime_hash") != spv.runtime_hash
+        or profile.get("engine_rules_version") != (spv.engine_rules_version or 1)
     ):
         raise ContentPublishError(
             "CONTENT_BINDING_MISMATCH",
@@ -247,7 +248,31 @@ def publish_content_pack_version(
     version: str | None = None,
     world_id: str | None = None,
 ) -> PublishResult:
-    """Publish a v2 pack and its independent materialization atomically."""
+    """Publish a v2/v3 pack directory and its materialization atomically."""
+    files = capture_pack_bytes(Path(pack_dir))
+    return publish_pack_files(
+        db,
+        files=files,
+        story_package_id=story_package_id,
+        version=version,
+        world_id=world_id,
+    )
+
+
+def publish_pack_files(
+    db: Session,
+    *,
+    files: Mapping[str, bytes],
+    story_package_id: str | None = None,
+    version: str | None = None,
+    world_id: str | None = None,
+) -> PublishResult:
+    """Publish one captured source snapshot (file import or DB draft) atomically.
+
+    This is the shared "capture once -> strict validation -> compile -> publish"
+    core: the bytes are the single input, never reread from any mutable authoring
+    directory, so a file import and a database draft follow identical semantics.
+    """
     resolved_package_id: str | None = None
     resolved_version: str | None = None
     compiled: CompiledBundle | None = None
@@ -255,9 +280,8 @@ def publish_content_pack_version(
     result: PublishResult | None = None
     try:
         with TurnUnitOfWork(db, guard_commits=True) as uow:
-            files = capture_pack_bytes(Path(pack_dir))
             source_hash = compute_source_hash(files)
-            pack = _load_captured_pack(Path(pack_dir), files)
+            pack = load_pack_files(files)
             compiled = _compile(pack, source_hash)
             resolved_package_id = story_package_id or pack.manifest.id
             resolved_version = version or pack.manifest.version
@@ -287,7 +311,11 @@ def publish_content_pack_version(
                     )
                 else:
                     try:
-                        stored_hash = compute_runtime_hash(existing.runtime_bundle_json)
+                        stored_hash = compute_runtime_hash(
+                            existing.runtime_bundle_json,
+                            bundle_schema_version=existing.runtime_schema_version or 1,
+                            engine_rules_version=existing.engine_rules_version or 1,
+                        )
                     except (TypeError, ValueError) as error:
                         deferred_error = ContentPublishError(
                             "CONTENT_HASH_MISMATCH",
@@ -342,6 +370,7 @@ def publish_content_pack_version(
                     runtime_bundle_json=compiled.runtime_bundle,
                     runtime_hash=compiled.runtime_hash,
                     runtime_schema_version=compiled.bundle_schema_version,
+                    engine_rules_version=compiled.engine_rules_version,
                 )
                 db.add(spv)
                 db.flush()
@@ -527,8 +556,14 @@ def load_published_bundle(db: Session, *, version_id: str) -> tuple[dict, str]:
             f"version {version_id} is not published",
             path=version_id,
         )
+    bundle_schema_version = spv.runtime_schema_version or 1
+    engine_rules_version = spv.engine_rules_version or 1
     try:
-        actual_hash = compute_runtime_hash(spv.runtime_bundle_json)
+        actual_hash = compute_runtime_hash(
+            spv.runtime_bundle_json,
+            bundle_schema_version=bundle_schema_version,
+            engine_rules_version=engine_rules_version,
+        )
     except (TypeError, ValueError) as error:
         raise ContentPublishError(
             "CONTENT_HASH_MISMATCH",

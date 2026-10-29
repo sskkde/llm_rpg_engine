@@ -1,0 +1,16 @@
+interactions:
+  - id: trial_announcement
+    location_id: outer_plaza
+    name: 试炼公告
+    description: 公告写明：08:40 前将试炼令牌送达试炼峰即告成功；阵法若现异常，无防护者不得入峰。
+    action: observe
+    duration_minutes: 1
+    reveals: []
+  - id: formation_archive
+    location_id: scriptorium
+    name: 阵法档案
+    description: 泛黄的阵法巡检档案，记录着尚未公开的第七节点相位偏移。
+    action: inspect
+    duration_minutes: 2
+    reveals:
+      - formation_flaw_evidence

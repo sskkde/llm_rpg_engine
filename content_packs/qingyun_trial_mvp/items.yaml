@@ -1,0 +1,9 @@
+items:
+  - id: trial_token
+    name: 试炼令牌
+    description: 唯一的试炼信物，须在 08:40 前送达试炼峰。
+    tags: [unique, quest]
+    item_type: trial_token
+    quantity: 1
+    player_can_take: true
+    player_can_use: true

@@ -28,8 +28,10 @@ from llm_rpg.llm.service import LLMService, MockLLMProvider
 
 @pytest.fixture
 def mock_db():
-    """Create a mock database session."""
-    return MagicMock()
+    """Create a mock database session with no content runtime loaded."""
+    db = MagicMock()
+    db.info = {}
+    return db
 
 
 @pytest.fixture

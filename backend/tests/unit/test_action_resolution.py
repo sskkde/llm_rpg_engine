@@ -215,7 +215,8 @@ class TestWorldAndSceneReferences:
         assert event.game_event_type == "world_tick"
         assert event.result_json["creates_facts"] is False
         payload = event.public_payload
-        assert payload["referenced_event_ids"] == ["evt-1"]
+        assert payload == {"referenced_event_ids": ["evt-1"]}
+        assert action.display_hint == "远处钟声响起"
         for forbidden in ("candidate_events", "effects", "state_deltas", "importance"):
             assert forbidden not in payload
 
@@ -226,7 +227,7 @@ class TestWorldAndSceneReferences:
             action_type="reference",
             handler="scene_reference",
             time_policy=TimePolicy.NONE,
-            referenced_event_ids=(),
+            referenced_event_ids=("evt-2",),
             recommended_actions=("前往试炼堂",),
             display_hint="晨光洒在广场上",
         )
@@ -235,6 +236,8 @@ class TestWorldAndSceneReferences:
         assert resolved.state_changes == {}
         assert resolved.audit["creates_facts"] is False
         event = resolved.events[0]
+        assert event.public_payload == {"referenced_event_ids": ["evt-2"]}
+        assert action.display_hint == "晨光洒在广场上"
         assert event.result_json["recommended_actions"] == ["前往试炼堂"]
         for forbidden in ("candidate_events", "scene_name", "effects", "state_deltas"):
             assert forbidden not in (event.public_payload or {})

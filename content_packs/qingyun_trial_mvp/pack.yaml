@@ -1,0 +1,9 @@
+schema_version: 3
+id: qingyun_trial_mvp
+name: 青云试炼
+version: 1.0.0
+description: 可玩样章：在阵法异常前送达试炼令牌，或在证据与协助下改写结局。
+author: llm_rpg_engine
+genre: xianxia
+theme: trial
+tags: [content_v1, mvp, qingyun]

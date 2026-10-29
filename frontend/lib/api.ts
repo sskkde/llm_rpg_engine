@@ -3,6 +3,8 @@ import type {
   SaveSlot, SaveSlotDetail, SaveSlotCreateRequest, SaveSlotUpdateRequest, ManualSaveRequest, ManualSaveResponse,
   GameSession, SessionSnapshot, LoadSessionResponse, AdventureLogEntry,
   TurnRequest, TurnResponse,
+  PublicContentCatalog, InstantiateContentVersionRequest, InstantiateContentVersionResponse,
+  SessionActionAffordances, StructuredPlayerAction,
   SSEEventData,
   WorldState, WorldSummary, Chapter, Location, NPC, Quest,
   StartCombatRequest, StartCombatResponse, CombatSession, CombatActionRequest, SubmitActionResponse,
@@ -148,6 +150,10 @@ export async function getAdventureLog(sessionId: string): Promise<AdventureLogEn
   return fetchWithAuth<AdventureLogEntry[]>(`/sessions/${sessionId}/adventure-log`);
 }
 
+export async function getSessionActionAffordances(sessionId: string): Promise<SessionActionAffordances> {
+  return fetchWithAuth<SessionActionAffordances>(`/sessions/${encodeURIComponent(sessionId)}/action-affordances`);
+}
+
 export async function getPlayerQuests(sessionId: string, status?: string): Promise<PlayerQuestSummary[]> {
   const params = status ? `?status=${encodeURIComponent(status)}` : '';
   return fetchWithAuth<PlayerQuestSummary[]>(`/player/sessions/${sessionId}/quests${params}`);
@@ -179,6 +185,66 @@ export async function getPlayerLocations(sessionId: string, accessible?: boolean
     ...loc,
     danger_level: normalizeDangerLevel(loc.danger_level),
   }));
+}
+
+export interface TurnStatusResponse {
+  session_id: string;
+  idempotency_key: string;
+  status: 'pending' | 'committed' | 'aborted' | 'expired' | 'unknown';
+  transaction_id?: string | null;
+  turn_no?: number | null;
+  request_fingerprint?: string | null;
+  fact_deadline_at?: string | null;
+  result?: Partial<TurnResponse> | null;
+}
+
+export interface LatestTurnStatusResponse {
+  session_id: string;
+  status: 'none' | 'pending' | 'committed';
+  idempotency_key?: string | null;
+  transaction_id?: string | null;
+  turn_no?: number | null;
+  request_fingerprint?: string | null;
+  fact_deadline_at?: string | null;
+  result?: Partial<TurnResponse> | null;
+}
+
+/** Owner-only, read-only lookup of the persisted receipt for one request key. */
+export async function getTurnStatus(sessionId: string, idempotencyKey: string): Promise<TurnStatusResponse> {
+  return fetchWithAuth<TurnStatusResponse>(
+    `/game/sessions/${encodeURIComponent(sessionId)}/turn-status?idempotency_key=${encodeURIComponent(idempotencyKey)}`
+  );
+}
+
+/**
+ * Owner-only, read-only lookup of the newest pending/unacknowledged receipt.
+ * The acknowledged key suppresses only a complete receipt already rendered.
+ */
+export async function getLatestTurnStatus(
+  sessionId: string,
+  acknowledgedKey?: string | null,
+): Promise<LatestTurnStatusResponse> {
+  const query = acknowledgedKey
+    ? `?acknowledged_key=${encodeURIComponent(acknowledgedKey)}`
+    : '';
+  return fetchWithAuth<LatestTurnStatusResponse>(
+    `/game/sessions/${encodeURIComponent(sessionId)}/latest-turn-status${query}`
+  );
+}
+
+/** Public metadata allowlist for published content_v1 versions. */
+export async function getPublicContentCatalog(): Promise<PublicContentCatalog> {
+  return fetchWithAuth<PublicContentCatalog>('/sessions/content-catalog');
+}
+
+/** Create a player-owned instance from one explicitly selected published version. */
+export async function instantiateContentV1Version(
+  data: InstantiateContentVersionRequest,
+): Promise<InstantiateContentVersionResponse> {
+  return fetchWithAuth<InstantiateContentVersionResponse>('/sessions/instantiate', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
 }
 
 export async function getPlayerCurrentLocation(sessionId: string): Promise<PlayerLocation> {
@@ -295,6 +361,7 @@ export function createTurnStream(
   action: string,
   useMock: boolean = false,
   idempotencyKey?: string,
+  structuredAction?: StructuredPlayerAction,
 ): TurnStreamHandle {
   const controller = new AbortController();
   const endpoint = useMock
@@ -309,9 +376,12 @@ export function createTurnStream(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  const body: Record<string, string> = { action };
+  const body: Record<string, unknown> = { action };
   if (idempotencyKey) {
     body.idempotency_key = idempotencyKey;
+  }
+  if (structuredAction) {
+    body.structured_action = structuredAction;
   }
 
   const responsePromise = fetch(`${API_BASE_URL}${endpoint}`, {
@@ -931,4 +1001,4 @@ export async function getPlayerInventoryStats(
   );
 }
 
-export { APIError };
+export { APIError, fetchWithAuth as apiRequest };

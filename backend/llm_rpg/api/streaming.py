@@ -16,6 +16,7 @@ import os
 import threading
 import time
 import uuid
+from contextvars import copy_context
 from datetime import datetime
 from typing import AsyncGenerator, Dict, Any, Optional, List, List
 
@@ -40,10 +41,12 @@ from ..core.turn_service import (
     TurnBudgetExceededError,
     TurnClaimConflictError,
     TurnRecoveryIncompleteError,
+    TurnReceiptPendingError,
     TurnValidationError as TurnServiceValidationError,
     LLMConfigurationError,
 )
 from ..core.turn_progress import TurnProgressEvent
+from ..core.turn_response import is_mvp_world
 from ..core.event_log import EventLog
 from ..core.canonical_state import CanonicalStateManager
 from ..core.action_scheduler import ActionScheduler
@@ -225,11 +228,25 @@ def _initialize_game_state(game_id: str, state_manager: CanonicalStateManager):
     return canonical_state
 
 
+class StructuredActionStreamRequest(BaseModel):
+    """An explicit structured player action (wire contract 3, rules 2 sessions)."""
+
+    action_type: str = Field(..., description="One of move/talk/inspect/idle/wait/take/use")
+    params: Optional[Dict[str, Any]] = Field(None, description="Bounded action parameters")
+
+
 class StreamTurnRequest(BaseModel):
     """Request to stream a turn."""
     action: str = Field(..., description="Player action input")
     idempotency_key: Optional[str] = Field(None, description="Idempotency key for deduplication")
     request_fingerprint: Optional[str] = Field(None, description="Canonical request fingerprint")
+    structured_action: Optional[StructuredActionStreamRequest] = Field(
+        None,
+        description=(
+            "Explicit structured action; hashed under the v2 fingerprint protocol "
+            "and authorized against the session's content version."
+        ),
+    )
 
 
 async def generate_narration_stream(
@@ -330,6 +347,9 @@ async def execute_turn_stream(
     use_mock: bool = False,
     idempotency_key: Optional[str] = None,
     request_fingerprint: Optional[str] = None,
+    structured_action: Optional[Dict[str, Any]] = None,
+    request_started_at: Optional[float] = None,
+    mvp_deadline: bool = False,
 ) -> AsyncGenerator[str, None]:
     """
     Execute a turn with streaming SSE events.
@@ -348,6 +368,7 @@ async def execute_turn_stream(
       instead of reusing the request-scoped session.
     - The sentinel is also delivered via loop.call_soon_threadsafe.
     """
+    request_started_at = time.monotonic() if request_started_at is None else request_started_at
     event_id = str(uuid.uuid4())
     _SENTINEL = object()
     loop = asyncio.get_running_loop()
@@ -358,6 +379,8 @@ async def execute_turn_stream(
     # Heartbeat and hard deadline configuration
     HEARTBEAT_INTERVAL = int(os.getenv("STREAMING_HEARTBEAT_INTERVAL_SECONDS", "12"))
     HARD_DEADLINE = int(os.getenv("STREAMING_HARD_DEADLINE_SECONDS", "180"))
+    if mvp_deadline:
+        HARD_DEADLINE = min(HARD_DEADLINE, 115)
     
     def progress_callback(event: TurnProgressEvent) -> None:
         def put_event() -> None:
@@ -396,6 +419,8 @@ async def execute_turn_stream(
                 request_fingerprint=request_fingerprint,
                 progress_callback=progress_callback,
                 turn_event_callback=turn_event_callback,
+                structured_action=structured_action,
+                request_started_at=request_started_at,
             )
             thread_result["value"] = result
         except Exception as e:
@@ -411,17 +436,19 @@ async def execute_turn_stream(
             "session_id": session_id,
             "turn_index": turn_index,
             "player_input": player_input,
+            "idempotency_key": idempotency_key,
             "timestamp": datetime.now().isoformat(),
         },
         event_id=f"{event_id}_start"
     )
     
     loop_start_time = time.monotonic()
-    deadline = loop_start_time + HARD_DEADLINE
+    deadline = (request_started_at if mvp_deadline else loop_start_time) + HARD_DEADLINE
     heartbeat_seq = 0
     streamed_narration_chunks = False
     
-    thread = threading.Thread(target=run_turn_in_thread, daemon=True)
+    worker_context = copy_context()
+    thread = threading.Thread(target=lambda: worker_context.run(run_turn_in_thread), daemon=True)
     thread.start()
     
     try:
@@ -433,8 +460,9 @@ async def execute_turn_stream(
                     {
                         "session_id": session_id,
                         "turn_index": turn_index,
-                        "error_type": "turn_timeout",
-                        "message": "Turn execution hard deadline exceeded",
+                        "error_type": "turn_pending" if mvp_deadline else "turn_timeout",
+                        "idempotency_key": idempotency_key,
+                        "message": "结果待确认，请查询原请求" if mvp_deadline else "Turn execution hard deadline exceeded",
                         "timestamp": datetime.now().isoformat(),
                     },
                     event_id=f"{event_id}_error"
@@ -499,6 +527,16 @@ async def execute_turn_stream(
                     "timestamp": datetime.now().isoformat(),
                 },
                 event_id=f"{event_id}_error"
+            )
+        elif isinstance(e, TurnReceiptPendingError):
+            yield format_sse(
+                "turn_error",
+                {"session_id": session_id, "turn_index": e.turn_no,
+                 "code": e.code, "error_type": "turn_pending",
+                 "idempotency_key": e.idempotency_key,
+                 "message": "提交结果待确认，请查询原请求，不要重放动作",
+                 "timestamp": datetime.now().isoformat()},
+                event_id=f"{event_id}_error",
             )
         elif isinstance(e, TurnBudgetExceededError):
             # Structured timeout, mirroring the REST 504: the transport ended normally
@@ -621,6 +659,11 @@ async def execute_turn_stream(
         {
             "session_id": session_id,
             "turn_index": result.turn_no,
+            "transaction_id": result.transaction_id,
+            "idempotency_key": result.idempotency_key,
+            "events_committed": result.events_committed,
+            "actions_committed": result.actions_committed,
+            "validation_passed": result.validation_passed,
             "narration": result.narration,
             "recommended_actions": result.recommended_actions,
             "player_state": result.player_state,
@@ -630,6 +673,13 @@ async def execute_turn_stream(
             # Phase 2: same public action-resolution summary as the REST response,
             # read back verbatim from the committed snapshot on a same-key recovery.
             "action_resolution": result.action_resolution,
+            # Rules 2 terminal outcome ({status, reason, tick}) once the story has
+            # ended; None while the story is ongoing.
+            "content_outcome": (
+                result.content_outcome
+                if isinstance(getattr(result, "content_outcome", None), dict)
+                else None
+            ),
         },
         event_id=f"{event_id}_complete"
     )
@@ -654,6 +704,7 @@ async def stream_turn(
     The narration is streamed AFTER the durable commit,
     ensuring state is persisted before any response is sent.
     """
+    request_started_at = time.monotonic()
     # Verify session exists and belongs to user
     session_repo = SessionRepository(db)
     session = session_repo.get_by_id(session_id)
@@ -670,6 +721,7 @@ async def stream_turn(
             detail="Access denied"
         )
     
+    mvp_deadline = is_mvp_world(db, session.world_id)
     game_id = f"game_{session_id}"
     turn_index = _get_current_turn_from_db(db, session_id) + 1
     effective_key = request.idempotency_key or str(uuid.uuid4())
@@ -681,14 +733,21 @@ async def stream_turn(
             turn_index=turn_index,
             player_input=request.action,
             world_id=session.world_id,
+            request_started_at=request_started_at,
+            mvp_deadline=mvp_deadline,
             idempotency_key=effective_key,
             request_fingerprint=request.request_fingerprint,
+            structured_action=(
+                request.structured_action.model_dump(exclude_none=True)
+                if request.structured_action is not None
+                else None
+            ),
         ),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
-            "X-Timeout-Seconds": "180",
+            "X-Timeout-Seconds": "115" if mvp_deadline else "180",
             "X-Idempotency-Key": effective_key,
         },
     )
@@ -707,6 +766,7 @@ async def stream_turn_mock(
     Same event order as the main endpoint, but uses MockLLMProvider
     for testing without real API keys.
     """
+    request_started_at = time.monotonic()
     # Verify session exists and belongs to user
     session_repo = SessionRepository(db)
     session = session_repo.get_by_id(session_id)
@@ -723,6 +783,7 @@ async def stream_turn_mock(
             detail="Access denied"
         )
     
+    mvp_deadline = is_mvp_world(db, session.world_id)
     game_id = f"game_{session_id}"
     turn_index = _get_current_turn_from_db(db, session_id) + 1
     effective_key = request.idempotency_key or str(uuid.uuid4())
@@ -734,15 +795,22 @@ async def stream_turn_mock(
             turn_index=turn_index,
             player_input=request.action,
             world_id=session.world_id,
+            request_started_at=request_started_at,
+            mvp_deadline=mvp_deadline,
             use_mock=True,
             idempotency_key=effective_key,
             request_fingerprint=request.request_fingerprint,
+            structured_action=(
+                request.structured_action.model_dump(exclude_none=True)
+                if request.structured_action is not None
+                else None
+            ),
         ),
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
-            "X-Timeout-Seconds": "180",
+            "X-Timeout-Seconds": "115" if mvp_deadline else "180",
             "X-Idempotency-Key": effective_key,
         },
     )

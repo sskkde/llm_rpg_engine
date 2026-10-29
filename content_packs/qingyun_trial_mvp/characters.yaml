@@ -1,0 +1,17 @@
+characters:
+  - id: senior_sister
+    name: 静璃师姐
+    description: 执剑长老座下师姐，起初确信阵法并无隐患。
+    tags: [mentor]
+    public_identity: 静璃师姐，负责本季外门试炼的阵法巡检。
+    personality: 严谨、守信，重视证据。
+    initial_location_id: scriptorium
+    alive: true
+  - id: rival
+    name: 赵峥
+    description: 同期竞争者，同样要抢在截止前把令牌送抵试炼峰。
+    tags: [rival]
+    public_identity: 赵峥，与你争夺同一个令牌的同期弟子。
+    personality: 激进、直接，先到先得。
+    initial_location_id: mountain_gate
+    alive: true

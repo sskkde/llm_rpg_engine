@@ -1,19 +1,21 @@
-"""Safe, single-capture YAML loader for content pack schema v2."""
+"""Safe, single-capture YAML loader for content pack schema v2 and v3."""
 
 from __future__ import annotations
 
 import hashlib
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping, Union
 
 import yaml
 
 from llm_rpg.models.content_v2 import (
     ContentPackV2,
+    ContentPackV3,
     ContentV2Error,
     LocationsFile,
     PACK_SCHEMA_VERSION,
+    PACK_SCHEMA_VERSION_V3,
 )
 
 _REQUIRED_FILES = ("pack.yaml", "world.yaml", "locations.yaml", "initial_state.yaml")
@@ -26,6 +28,12 @@ _SECTION_FILES = {
     "quests.yaml": "quests",
     "plot_beats.yaml": "plot_beats",
     "factions.yaml": "factions",
+}
+_V3_SECTION_FILES = {
+    "lore.yaml": "lore",
+    "interactions.yaml": "interactions",
+    "beliefs.yaml": "initial_beliefs",
+    "outcomes.yaml": "outcomes",
 }
 _PYTHON_TAG_PREFIX = "tag:yaml.org,2002:python/"
 
@@ -214,9 +222,7 @@ def _parse_collection_files(parsed: dict[str, Any], section_values: dict[str, An
         section_values[section] = _collection_section(parsed[filename], section, filename)
 
 
-def load_pack_v2(pack_dir: Path) -> ContentPackV2:
-    """Load a v2 pack from one captured set of safe YAML bytes."""
-    files = capture_pack_bytes(pack_dir)
+def _parse_pack_files(files: Mapping[str, bytes]) -> dict[str, Any]:
     for filename in _REQUIRED_FILES:
         if filename not in files:
             raise ContentV2Error(
@@ -226,31 +232,41 @@ def load_pack_v2(pack_dir: Path) -> ContentPackV2:
             )
 
     parsed: dict[str, Any] = {}
-    known_files = set(_REQUIRED_FILES) | set(_SECTION_FILES) | {"goals.yaml", "prompts.yaml"}
+    known_files = (
+        set(_REQUIRED_FILES)
+        | set(_SECTION_FILES)
+        | set(_V3_SECTION_FILES)
+        | {"goals.yaml", "prompts.yaml"}
+    )
     for filename in sorted(known_files & files.keys()):
         parsed[filename] = _parse_yaml(filename, files[filename])
+    return parsed
 
-    manifest_data = parsed["pack.yaml"]
+
+def _manifest_schema_version(manifest_data: Any) -> int:
     if not isinstance(manifest_data, dict) or "schema_version" not in manifest_data:
         raise ContentV2Error(
             "CONTENT_PACK_SCHEMA_UNSUPPORTED",
             "pack.yaml.schema_version",
-            "pack.yaml must declare schema_version: 2",
+            "pack.yaml must declare schema_version: 2 or 3",
         )
     schema_version = manifest_data["schema_version"]
-    if type(schema_version) is not int or schema_version != PACK_SCHEMA_VERSION:
+    if type(schema_version) is not int or schema_version not in (PACK_SCHEMA_VERSION, PACK_SCHEMA_VERSION_V3):
         raise ContentV2Error(
             "CONTENT_PACK_SCHEMA_UNSUPPORTED",
             "pack.yaml.schema_version",
             f"unsupported content pack schema version {schema_version!r}",
         )
+    return schema_version
 
+
+def _assemble_sections(parsed: dict[str, Any]) -> dict[str, Any]:
     world_data = _single_section(parsed["world.yaml"], "world", "world.yaml")
     locations_file = LocationsFile.model_validate(parsed["locations.yaml"])
     initial_state_data = _single_section(parsed["initial_state.yaml"], "initial_state", "initial_state.yaml")
 
     assembled: dict[str, Any] = {
-        "manifest": manifest_data,
+        "manifest": parsed["pack.yaml"],
         "world": world_data,
         "locations": locations_file.locations,
         "routes": locations_file.routes,
@@ -276,9 +292,32 @@ def load_pack_v2(pack_dir: Path) -> ContentPackV2:
         else:
             raise ContentV2Error("CONTENT_TYPE_ERROR", "goals.yaml", "expected a goals/recipes mapping")
 
-    assembled.update(section_values)
-    # Parse prompts.yaml for safety (duplicate keys, aliases, finite numbers),
-    # but it is intentionally not a runtime section of ContentPackV2.
-    # It is presentation-only and has no frozen model in the W1 contract.
+    for filename, section in _V3_SECTION_FILES.items():
+        if filename in parsed:
+            section_values[section] = _collection_section(parsed[filename], section, filename)
 
-    return ContentPackV2.model_validate(assembled)
+    assembled.update(section_values)
+    return assembled
+
+
+def load_pack_from_files(files: Mapping[str, bytes]) -> Union[ContentPackV2, ContentPackV3]:
+    """Load a pack from one captured set of safe YAML bytes, dispatching on schema."""
+    parsed = _parse_pack_files(files)
+    schema_version = _manifest_schema_version(parsed["pack.yaml"])
+    assembled = _assemble_sections(parsed)
+    if schema_version == PACK_SCHEMA_VERSION:
+        return ContentPackV2.model_validate(assembled)
+    return ContentPackV3.model_validate(assembled)
+
+
+def load_pack_v2(pack_dir: Path) -> ContentPackV2:
+    """Load a schema 2 pack from one captured set of safe YAML bytes."""
+    files = capture_pack_bytes(pack_dir)
+    pack = load_pack_from_files(files)
+    if not isinstance(pack, ContentPackV2):
+        raise ContentV2Error(
+            "CONTENT_PACK_SCHEMA_UNSUPPORTED",
+            "pack.yaml.schema_version",
+            "load_pack_v2 only accepts schema 2 packs",
+        )
+    return pack

@@ -1,0 +1,5 @@
+lore:
+  - id: formation_flaw_evidence
+    name: 阵法隐患的证据
+    text: 档案记载：本季阵法第七节点相位偏移，午时前后（约 08:40 对应的试炼刻度）可能引发可见异常，进入峰前需要持阵者防护。
+    tags: [evidence, formation]

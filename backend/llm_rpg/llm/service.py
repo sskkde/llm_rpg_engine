@@ -23,6 +23,7 @@ from typing import Any, AsyncGenerator, Dict, List, Optional, Union
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
+_TIMEOUT_UNSET = object()
 
 
 class LLMMessage(BaseModel):
@@ -122,7 +123,12 @@ class OpenAIProvider(LLMProvider):
         if self._client is None:
             try:
                 import openai
-                kwargs: Dict[str, Any] = {"api_key": self.api_key, "timeout": self.timeout}
+                kwargs: Dict[str, Any] = {
+                    "api_key": self.api_key,
+                    "timeout": self.timeout,
+                    # A reservation covers exactly one provider attempt.
+                    "max_retries": 0,
+                }
                 if self.base_url:
                     kwargs["base_url"] = self.base_url
                 self._client = openai.AsyncOpenAI(**kwargs)
@@ -149,11 +155,15 @@ class OpenAIProvider(LLMProvider):
         return LLMResponse(
             content=response.choices[0].message.content or "",
             model=response.model,
-            usage={
-                "prompt_tokens": response.usage.prompt_tokens if response.usage else 0,
-                "completion_tokens": response.usage.completion_tokens if response.usage else 0,
-                "total_tokens": response.usage.total_tokens if response.usage else 0,
-            },
+            usage=(
+                {
+                    "prompt_tokens": response.usage.prompt_tokens,
+                    "completion_tokens": response.usage.completion_tokens,
+                    "total_tokens": response.usage.total_tokens,
+                }
+                if response.usage is not None
+                else {}
+            ),
             finish_reason=response.choices[0].finish_reason or "stop",
         )
     
@@ -481,6 +491,118 @@ class LLMService:
         output_cost = (output_tokens / 1000) * model_pricing["output"]
         
         return round(input_cost + output_cost, 6)
+
+    def _prepare_provider_dispatch(
+        self,
+        messages,
+        max_tokens: int,
+        purpose: str,
+        timeout_override=_TIMEOUT_UNSET,
+    ):
+        """Fail closed before dispatch when a configured hard ledger cannot reserve."""
+        from ..core.cost_ledger import (
+            CostLedgerError,
+            acceptance_mode_enabled,
+            chat_input_admission_estimate,
+            frozen_dispatch_rates,
+            ledger_from_env,
+            reserve_for_dispatch,
+            verified_model_context,
+        )
+        from ..core.request_deadline import remaining_provider_timeout
+
+        provider_model = getattr(self._provider, "model", None)
+        provider_type = self._provider.__class__.__name__
+        provider_base_url = getattr(self._provider, "base_url", None)
+        configured_timeout = (
+            getattr(self._provider, "timeout", None)
+            if timeout_override is _TIMEOUT_UNSET
+            else timeout_override
+        )
+
+        # Check the active phase before any reservation or provider activity.
+        remaining_provider_timeout(configured_timeout)
+        ledger = ledger_from_env()
+        if ledger is None:
+            return ledger, None, None, None, configured_timeout
+
+        input_estimate_cap, rate_in, rate_out = frozen_dispatch_rates(
+            provider_model,
+            provider_type=provider_type,
+            provider_base_url=provider_base_url,
+        )
+        input_estimate = chat_input_admission_estimate(messages)
+        if input_estimate > input_estimate_cap:
+            raise CostLedgerError(
+                "COST_LEDGER_INPUT_TOO_LARGE",
+                f"input-admission estimate {input_estimate} exceeds configured cap {input_estimate_cap}; refusing dispatch",
+            )
+
+        acceptance = acceptance_mode_enabled()
+        model_context = verified_model_context(provider_model) if acceptance else None
+        if acceptance:
+            if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens <= 0:
+                raise CostLedgerError("COST_LEDGER_AMOUNT", "max_tokens must be a positive integer")
+            if max_tokens > model_context["max_output_tokens"]:
+                raise CostLedgerError(
+                    "COST_LEDGER_OUTPUT_TOO_LARGE",
+                    f"requested max_tokens {max_tokens} exceeds verified snapshot limit {model_context['max_output_tokens']}",
+                )
+            input_tokens_budgeted = model_context["context_window_tokens"]
+        else:
+            input_tokens_budgeted = input_estimate
+
+        # Keep the old authorization shape for non-acceptance ledgers so those
+        # deployments retain their existing byte-estimate behavior. Acceptance
+        # has a separate versioned contract bound to the exact snapshot provenance.
+        if acceptance:
+            authorization = {
+                "acceptance_mode": True,
+                "authorization_version": 2,
+                "input_admission_estimate_cap": input_estimate_cap,
+                "input_admission_estimator": "utf8-bytes-plus-heuristic-framing-v1",
+                "rate_in_yuan_per_1k": rate_in,
+                "rate_out_yuan_per_1k": rate_out,
+                "model_snapshot": model_context["snapshot_id"],
+                "verified_model_context": model_context,
+            }
+        else:
+            authorization = {
+                "acceptance_mode": False,
+                "input_token_cap": input_estimate_cap,
+                "rate_in_yuan_per_1k": rate_in,
+                "rate_out_yuan_per_1k": rate_out,
+                "model": None,
+            }
+        reservation_id = reserve_for_dispatch(
+            ledger,
+            input_tokens_upper=input_tokens_budgeted,
+            max_output_tokens=max_tokens,
+            rate_in_yuan_per_1k=rate_in,
+            rate_out_yuan_per_1k=rate_out,
+            purpose=purpose,
+            authorization=authorization,
+        )
+        return ledger, reservation_id, rate_in, rate_out, configured_timeout
+
+    @staticmethod
+    def _remaining_dispatch_timeout(configured_timeout, ledger, reservation_id):
+        from ..core.request_deadline import RequestDeadlineExceeded, remaining_provider_timeout
+
+        try:
+            return remaining_provider_timeout(configured_timeout)
+        except Exception as exc:
+            # This reservation is durably released only because dispatch has not
+            # begun. Once the provider coroutine is entered, usage is unknown on
+            # timeout/cancellation and the reservation stays held.
+            if ledger is not None and reservation_id is not None:
+                reason = (
+                    "request_deadline_before_dispatch"
+                    if isinstance(exc, RequestDeadlineExceeded)
+                    else "pre_dispatch_timeout_rejected"
+                )
+                ledger.rollback(reservation_id, reason=reason)
+            raise
     
     def _persist_call_log(self, log: LLMCallLog):
         """Persist call log to database if available.
@@ -593,17 +715,53 @@ class LLMService:
         prompt_content = "\n".join(f"{m.role}: {m.content}" for m in messages)
         input_hash = self._compute_input_hash(prompt_content)
         
+        from ..core.cost_ledger import CostLedgerError, acceptance_mode_enabled, actual_cost_yuan
+
+        ledger, reservation_id, rate_in, rate_out, configured_timeout = self._prepare_provider_dispatch(
+            messages,
+            max_tokens,
+            purpose=f"llm_generate:{template_id or 'adhoc'}:{session_id or 'none'}:{turn_no}",
+            timeout_override=kwargs.get("timeout", _TIMEOUT_UNSET),
+        )
+        # Recheck immediately before entering the provider coroutine. If time ran
+        # out after reservation but before dispatch, release only this unsent call.
+        dispatch_timeout = self._remaining_dispatch_timeout(configured_timeout, ledger, reservation_id)
+        settlement_attempted = False
+
         # Start timing
         start_time = time.time()
         
         try:
-            # Call the provider
-            response = await self._provider.generate(
+            provider_call = self._provider.generate(
                 messages=messages,
                 temperature=temperature,
                 max_tokens=max_tokens,
                 **kwargs
             )
+            response = (
+                await asyncio.wait_for(provider_call, timeout=dispatch_timeout)
+                if dispatch_timeout is not None
+                else await provider_call
+            )
+            if ledger is not None and reservation_id is not None:
+                if acceptance_mode_enabled() and response.model != getattr(self._provider, "model", None):
+                    settlement_attempted = True
+                    ledger.settle(
+                        reservation_id,
+                        None,
+                        block_reason="provider_response_model_mismatch",
+                    )
+                    raise CostLedgerError(
+                        "COST_LEDGER_MODEL_MISMATCH",
+                        "provider response model differs from the exact acceptance model",
+                    )
+                actual = actual_cost_yuan(
+                    response.usage,
+                    rate_in_yuan_per_1k=rate_in,
+                    rate_out_yuan_per_1k=rate_out,
+                )
+                settlement_attempted = True
+                ledger.settle(reservation_id, actual)
             
             # Calculate latency
             latency_ms = int((time.time() - start_time) * 1000)
@@ -636,6 +794,13 @@ class LLMService:
         except Exception as e:
             # Calculate latency even on error
             latency_ms = int((time.time() - start_time) * 1000)
+            if ledger is not None and reservation_id is not None and not settlement_attempted:
+                # The dispatch may or may not have reached the provider: usage is
+                # unknown, so the full reservation stays held (never billed as zero).
+                try:
+                    ledger.settle(reservation_id, None)
+                except Exception:
+                    logger.exception("Unable to persist unknown provider usage; reservation remains fail-closed")
             
             # Create error log
             log = LLMCallLog(
@@ -656,6 +821,12 @@ class LLMService:
             
             raise
     
+    async def _iterate_with_timeout(self, stream, timeout):
+        """Yield provider chunks while enforcing the currently allowed wait."""
+        async with asyncio.timeout(timeout):
+            async for chunk in stream:
+                yield chunk
+
     async def generate_stream(
         self,
         messages: List[LLMMessage],
@@ -678,7 +849,15 @@ class LLMService:
         # Prepare prompt for hashing
         prompt_content = "\n".join(f"{m.role}: {m.content}" for m in messages)
         input_hash = self._compute_input_hash(prompt_content)
-        
+        ledger, reservation_id, _, _, configured_timeout = self._prepare_provider_dispatch(
+            messages,
+            max_tokens,
+            purpose=f"llm_stream:{template_id or 'adhoc'}:{session_id or 'none'}:{turn_no}",
+            timeout_override=kwargs.get("timeout", _TIMEOUT_UNSET),
+        )
+        dispatch_timeout = self._remaining_dispatch_timeout(configured_timeout, ledger, reservation_id)
+        settlement_attempted = False
+
         # Start timing
         start_time = time.time()
         model_name = getattr(self._provider, 'model', 'unknown')
@@ -687,15 +866,21 @@ class LLMService:
         accumulated_content = []
         
         try:
-            async for chunk in self._provider.generate_stream(
+            provider_stream = self._provider.generate_stream(
                 messages=messages,
                 temperature=temperature,
                 max_tokens=max_tokens,
                 **kwargs
-            ):
+            )
+            async for chunk in self._iterate_with_timeout(provider_stream, dispatch_timeout):
                 accumulated_content.append(chunk)
                 yield chunk
-            
+
+            if ledger is not None and reservation_id is not None:
+                # Streaming exposes no usage metadata: retain the full reservation.
+                settlement_attempted = True
+                ledger.settle(reservation_id, None)
+
             # Calculate latency after stream completes
             latency_ms = int((time.time() - start_time) * 1000)
             full_content = "".join(accumulated_content)
@@ -726,7 +911,12 @@ class LLMService:
         except Exception as e:
             # Calculate latency even on error
             latency_ms = int((time.time() - start_time) * 1000)
-            
+            if ledger is not None and reservation_id is not None and not settlement_attempted:
+                try:
+                    ledger.settle(reservation_id, None)
+                except Exception:
+                    logger.exception("Unable to persist unknown streaming usage; reservation remains fail-closed")
+
             # Create error log
             log = LLMCallLog(
                 session_id=session_id,
@@ -762,15 +952,34 @@ class LLMService:
         """
         if self._provider is None:
             raise ValueError("No LLM provider configured")
-        async for chunk in self._provider.stream_generate(
-            messages=messages,
-            template_id=template_id,
-            session_id=session_id,
-            turn_no=turn_no,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        ):
-            yield chunk
+        ledger, reservation_id, _, _, configured_timeout = self._prepare_provider_dispatch(
+            messages,
+            max_tokens,
+            purpose=f"llm_stream_generate:{template_id or 'adhoc'}:{session_id or 'none'}:{turn_no}",
+        )
+        dispatch_timeout = self._remaining_dispatch_timeout(configured_timeout, ledger, reservation_id)
+        settlement_attempted = False
+        try:
+            provider_stream = self._provider.stream_generate(
+                messages=messages,
+                template_id=template_id,
+                session_id=session_id,
+                turn_no=turn_no,
+                temperature=temperature,
+                max_tokens=max_tokens,
+            )
+            async for chunk in self._iterate_with_timeout(provider_stream, dispatch_timeout):
+                yield chunk
+            if ledger is not None and reservation_id is not None:
+                settlement_attempted = True
+                ledger.settle(reservation_id, None)
+        except Exception:
+            if ledger is not None and reservation_id is not None and not settlement_attempted:
+                try:
+                    ledger.settle(reservation_id, None)
+                except Exception:
+                    logger.exception("Unable to persist unknown streaming usage; reservation remains fail-closed")
+            raise
     
     async def generate_with_template(
         self,

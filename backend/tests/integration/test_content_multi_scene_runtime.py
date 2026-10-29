@@ -460,6 +460,7 @@ def test_content_player_subresources_share_visibility_whitelist(content_db):
 
     current = get_current_location(session_id, current_user=user, db=db)
     assert [npc.npc_id for npc in current.npcs_present] == [ferryman.npc_template_id]
+    assert [npc.session_npc_id for npc in current.npcs_present] == [ferryman.id]
     assert current.npcs_present[0].mood is None
     assert current.npcs_present[0].status_flags == {"alive": True, "mood": "calm"}
 
@@ -476,6 +477,9 @@ def test_content_player_subresources_share_visibility_whitelist(content_db):
     unobserved_move = get_current_location(session_id, current_user=user, db=db)
     assert herbalist.npc_template_id not in {
         npc.npc_id for npc in unobserved_move.npcs_present
+    }
+    assert herbalist.id not in {
+        npc.session_npc_id for npc in unobserved_move.npcs_present
     }
     assert all(item.item_id != hidden_item.item_template_id for item in unobserved_move.items_present)
     herbalist.current_location_id = original_herbalist_location
@@ -593,3 +597,82 @@ def test_content_replay_npc_count_uses_public_whitelist_and_legacy_total(content
         db=db,
     )
     assert legacy_replay.reconstructed_state["npc_count"] == 2
+
+
+def test_formal_plan_events_keep_private_audit_and_public_projection_safe(content_db, monkeypatch):
+    monkeypatch.setenv("NPC_MEMORY_FIRST_ENABLED", "true")
+    db, _ = content_db
+    version_id = _version(db, _MISTY_FORD)
+    created = _instance(db, version_id)
+    session_id = created["session_id"]
+    ferryman = _npc_by_code(db, session_id, "ferryman")
+    herbalist = _npc_by_code(db, session_id, "herbalist")
+
+    result = _inspect_turn(db, session_id)
+    events = db.query(GameEventModel).filter_by(session_id=session_id).all()
+    plan_event = next(
+        row for row in events
+        if row.event_type == "plan_selected"
+        and (row.private_payload_json or {}).get("npc_id") == "ferryman"
+    )
+    travel_event = next(
+        row for row in events
+        if row.event_type == "npc_travel_started"
+        and (row.private_payload_json or {}).get("npc_id") == "ferryman"
+    )
+    private_plan_keys = {
+        "goal_id", "priority", "source", "generation", "recipe_step", "action",
+        "target", "expected_end_tick",
+    }
+
+    assert plan_event.visibility_scope == "hidden"
+    assert plan_event.public_payload_json is None
+    assert private_plan_keys.issubset(plan_event.private_payload_json or {})
+    assert travel_event.visibility_scope == "player_visible"
+    assert travel_event.public_payload_json == {}
+    assert {"to", "expected_end_tick"}.issubset(travel_event.private_payload_json or {})
+    assert private_plan_keys.isdisjoint(travel_event.public_payload_json or {})
+
+    runtime = load_content_runtime_context(db, session_id=session_id)
+    plan = runtime.state.npc_current_plans["ferryman"]
+    assert plan.goal_id == "cross_bridge"
+    assert plan.target == "west_bank"
+    assert plan.expected_end_tick == 5
+
+    memories = db.query(NPCPrivateMemoryModel).filter_by(session_id=session_id).all()
+    ferryman_memories = [memory for memory in memories if memory.npc_template_id == ferryman.npc_template_id]
+    herbalist_memories = [memory for memory in memories if memory.npc_template_id == herbalist.npc_template_id]
+    assert any(plan_event.id in (memory.source_event_ids_json or []) for memory in ferryman_memories)
+    assert not any(plan_event.id in (memory.source_event_ids_json or []) for memory in herbalist_memories)
+
+    from llm_rpg.api.game import TurnResponse
+
+    # Match the REST response allowlist exactly; TurnResult also carries internal
+    # audit fields such as llm_stage_results and is not itself a public response.
+    public_result = TurnResponse(
+        turn_index=result.turn_no,
+        narration=result.narration,
+        recommended_actions=result.recommended_actions,
+        world_time=result.world_time,
+        player_state=result.player_state,
+        events_committed=result.events_committed,
+        actions_committed=result.actions_committed,
+        validation_passed=result.validation_passed,
+        transaction_id=result.transaction_id or "",
+        idempotency_key=result.idempotency_key,
+        time_advance_result=result.time_advance_result,
+        action_resolution=result.action_resolution,
+        content_outcome=(
+            result.content_outcome if isinstance(result.content_outcome, dict) else None
+        ),
+    ).model_dump()
+
+    def nested_keys(value):
+        if isinstance(value, dict):
+            return set(value).union(*(nested_keys(child) for child in value.values()))
+        if isinstance(value, list):
+            return set().union(*(nested_keys(child) for child in value))
+        return set()
+
+    response_private_keys = private_plan_keys - {"action"}
+    assert response_private_keys.isdisjoint(nested_keys(public_result))

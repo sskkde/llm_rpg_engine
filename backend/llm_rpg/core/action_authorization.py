@@ -33,6 +33,7 @@ from ..models.action_contract import (
     NPCActionV2,
     NPC_ACTION_ALIASES,
     PlayerIntentV2,
+    PlayerIntentV3,
     SceneEventV2,
     WorldTickV2,
 )
@@ -45,7 +46,7 @@ from ..rules.action_schema import (
     normalize_production_action_type,
     resolve_production_permission,
 )
-from ..storage.models import LocationModel, SessionNPCStateModel
+from ..storage.models import LocationModel, NPCTemplateModel, SessionNPCStateModel
 from ..storage.repositories import (
     LocationRepository,
     NPCTemplateRepository,
@@ -82,6 +83,12 @@ class AuthorizedAction:
     target_npc_id: Optional[str] = None
     target_npc_template_id: Optional[str] = None
     target_npc_name: Optional[str] = None
+    # Rules 2 structured actions: item id for take/use, interaction id for
+    # inspect, or evidence lore id for a targeted talk presentation.
+    target_ref: Optional[str] = None
+    # Canonical content character code, consumed only by the content kernel.
+    target_actor_code: Optional[str] = None
+    wait_minutes: Optional[int] = None
     topic: Optional[str] = None
     utterance: Optional[str] = None
     visible_to_player: bool = True
@@ -148,6 +155,14 @@ class AuthorizationContext:
     allowed_event_ids: FrozenSet[str] = field(default_factory=frozenset)
     #: The engine's legal recommended actions for this turn.
     legal_recommended_actions: Tuple[str, ...] = ()
+    # Rules 2 content authorization surface. Populated only for content_v1
+    # sessions with engine rules >= 2; legacy profiles keep the old vocabulary.
+    content_engine_rules_version: int = 1
+    content_current_location_code: Optional[str] = None
+    content_item_instances: Any = field(default_factory=dict)
+    content_item_definitions: Any = field(default_factory=dict)
+    content_interactions: Any = field(default_factory=dict)
+    content_player_knowledge: FrozenSet[str] = field(default_factory=frozenset)
 
 
 # ---------------------------------------------------------------------------
@@ -428,11 +443,27 @@ def _authorize_actor_action(
 
 def authorize_player_intent(
     ctx: AuthorizationContext,
-    contract: PlayerIntentV2,
+    contract: "PlayerIntentV2 | PlayerIntentV3",
 ) -> AuthorizationOutcome:
     """Authorize a production player intent."""
     intent = contract.intent
     raw_action_type = intent.action_type
+
+    if isinstance(contract, PlayerIntentV3) and ctx.content_engine_rules_version < 2:
+        return _reject(
+            ActionDetailCode.ACTION_NOT_AUTHORIZED,
+            "contract v3 requires content engine rules version 2 or later",
+        )
+
+    rules_v2_takeover = None
+    if raw_action_type in {"take", "use", "wait"}:
+        # Rules 2 structured actions bypass the global grant table: they are
+        # authorized only for engine rules >= 2 sessions, against the version's
+        # own item/interaction declarations. Contract 2 worlds are unchanged.
+        rules_v2_takeover = _authorize_rules_v2_player_action(ctx, intent)
+        if rules_v2_takeover is not None:
+            return rules_v2_takeover
+
     action_type = normalize_production_action_type(raw_action_type)
 
     permission, rejection = _authorize_actor_action(
@@ -473,7 +504,9 @@ def authorize_player_intent(
         reference = getattr(intent, "target_npc_id", None)
         topic = getattr(intent, "topic", None)
         if reference is None:
-            # An untargeted talk is only an attempt facing the current scene.
+            if isinstance(contract, PlayerIntentV3):
+                return _reject(ActionDetailCode.MISSING_TARGET, "v3 talk requires a target NPC")
+            # An untargeted v2 talk is only an attempt facing the current scene.
             return AuthorizationOutcome(action=AuthorizedAction(
                 actor_id="player",
                 actor_role=ActorRole.player,
@@ -489,6 +522,21 @@ def authorize_player_intent(
         visible, detail = npc_is_visible_to_player(ctx, row)
         if not visible:
             return _reject(detail or ActionDetailCode.ENTITY_NOT_VISIBLE, reference)
+
+        target_actor_code = None
+        evidence_lore_id = None
+        if isinstance(contract, PlayerIntentV3):
+            evidence_lore_id = getattr(intent, "evidence_lore_id", None)
+            if evidence_lore_id is not None and evidence_lore_id not in (ctx.content_player_knowledge or frozenset()):
+                return _reject(
+                    ActionDetailCode.ENTITY_NOT_VISIBLE,
+                    f"player has not learned evidence {evidence_lore_id!r}",
+                )
+            template = ctx.db.get(NPCTemplateModel, row.npc_template_id)
+            if template is None or not isinstance(template.code, str) or not template.code:
+                return _reject(ActionDetailCode.ENTITY_NOT_FOUND, reference)
+            target_actor_code = template.code
+
         return AuthorizationOutcome(action=AuthorizedAction(
             actor_id="player",
             actor_role=ActorRole.player,
@@ -497,12 +545,37 @@ def authorize_player_intent(
             time_policy=permission.time_policy,
             target_npc_id=row.id,
             target_npc_template_id=row.npc_template_id,
+            target_ref=evidence_lore_id,
+            target_actor_code=target_actor_code,
             topic=topic,
             permission=permission,
         ))
 
     if action_type == "inspect":
+        interaction_id = getattr(intent, "interaction_id", None)
         reference = getattr(intent, "target_npc_id", None)
+        if interaction_id is not None:
+            if not isinstance(contract, PlayerIntentV3):
+                return _reject(ActionDetailCode.ACTION_NOT_AUTHORIZED, "interaction targets require contract v3")
+            if reference is not None:
+                return _reject(ActionDetailCode.ACTION_NOT_AUTHORIZED, "inspect cannot target both interaction and NPC")
+            interactions = ctx.content_interactions
+            interaction = interactions.get(interaction_id) if hasattr(interactions, "get") else None
+            if not isinstance(interaction, dict):
+                return _reject(ActionDetailCode.ENTITY_NOT_FOUND, interaction_id)
+            if interaction.get("location_id") != ctx.content_current_location_code:
+                return _reject(ActionDetailCode.ENTITY_NOT_PRESENT, interaction_id)
+            if interaction.get("action") not in {"observe", "inspect"}:
+                return _reject(ActionDetailCode.ACTION_NOT_AUTHORIZED, interaction_id)
+            return AuthorizationOutcome(action=AuthorizedAction(
+                actor_id="player",
+                actor_role=ActorRole.player,
+                action_type=action_type,
+                handler=permission.handler,
+                time_policy=permission.time_policy,
+                target_ref=interaction_id,
+                permission=permission,
+            ))
         if reference is None:
             return AuthorizationOutcome(action=AuthorizedAction(
                 actor_id="player",
@@ -537,6 +610,78 @@ def authorize_player_intent(
         handler=permission.handler,
         time_policy=permission.time_policy,
         permission=permission,
+    ))
+
+
+def _rules_v2_permission(handler: str, action_type: str) -> "ActionPermission":
+    return ActionPermission(
+        action_type=action_type,
+        role=ActorRole.player,
+        params_model=f"{action_type}_intent_params",
+        target_kinds=(),
+        handler=handler,
+        time_policy=TimePolicy.ENGINE_ADJUDICATED,
+        note="rules 2 structured action; server-owned duration and effect",
+    )
+
+
+def _authorize_rules_v2_player_action(ctx: AuthorizationContext, intent: Any) -> Optional["AuthorizationOutcome"]:
+    """Authorize take/use/wait for engine rules 2 sessions, else return None.
+
+    Returning ``None`` means "not a rules 2 action" so the caller falls back to
+    the legacy grant table (which will answer unauthorized, as before).
+    """
+    if ctx.content_engine_rules_version < 2:
+        return None
+    action_type = intent.action_type
+    if action_type == "wait":
+        minutes = getattr(intent, "duration_minutes", None)
+        if minutes is not None and (isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= 60):
+            return _reject(ActionDetailCode.INVALID_PARAMS, "wait duration must be an integer 1-60")
+        return AuthorizationOutcome(action=AuthorizedAction(
+            actor_id="player",
+            actor_role=ActorRole.player,
+            action_type="wait",
+            handler="player_wait",
+            time_policy=TimePolicy.ENGINE_ADJUDICATED,
+            wait_minutes=int(minutes) if minutes is not None else 1,
+            permission=_rules_v2_permission("player_wait", "wait"),
+        ))
+    item_id = getattr(intent, "target_item_id", None)
+    if not item_id or not isinstance(item_id, str):
+        return _reject(ActionDetailCode.MISSING_TARGET, f"{action_type} intent without a target item")
+    definition = ctx.content_item_definitions.get(item_id)
+    if definition is None:
+        return _reject(ActionDetailCode.ENTITY_NOT_FOUND, item_id)
+    instance = ctx.content_item_instances.get(item_id)
+    if instance is None:
+        return _reject(ActionDetailCode.ENTITY_NOT_FOUND, item_id)
+    if action_type == "take":
+        if definition.get("player_can_take", True) is not True:
+            return _reject(ActionDetailCode.ACTION_NOT_AUTHORIZED, f"item {item_id!r} cannot be taken")
+        if instance.owner_type != "location" or instance.owner_ref != ctx.content_current_location_code:
+            return _reject(ActionDetailCode.ENTITY_NOT_VISIBLE, item_id)
+        return AuthorizationOutcome(action=AuthorizedAction(
+            actor_id="player",
+            actor_role=ActorRole.player,
+            action_type="take",
+            handler="player_take",
+            time_policy=TimePolicy.ENGINE_ADJUDICATED,
+            target_ref=item_id,
+            permission=_rules_v2_permission("player_take", "take"),
+        ))
+    if definition.get("player_can_use", False) is not True:
+        return _reject(ActionDetailCode.ACTION_NOT_AUTHORIZED, f"item {item_id!r} cannot be used")
+    if (instance.owner_type, instance.owner_ref) != ("player", "player"):
+        return _reject(ActionDetailCode.ENTITY_NOT_VISIBLE, item_id)
+    return AuthorizationOutcome(action=AuthorizedAction(
+        actor_id="player",
+        actor_role=ActorRole.player,
+        action_type="use",
+        handler="player_use",
+        time_policy=TimePolicy.ENGINE_ADJUDICATED,
+        target_ref=item_id,
+        permission=_rules_v2_permission("player_use", "use"),
     ))
 
 

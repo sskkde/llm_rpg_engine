@@ -15,18 +15,23 @@ const mockGetSessionSnapshot = jest.fn();
 const mockGetAdventureLog = jest.fn();
 const mockGenerateSceneAsset = jest.fn();
 const mockGenerateBGM = jest.fn();
-const mockListSessionNpcs = jest.fn();
+const mockGetPlayerCurrentLocation = jest.fn();
+const mockGetSessionActionAffordances = jest.fn();
 const mockGeneratePortrait = jest.fn();
 const mockCreatePortraitJob = jest.fn();
 const mockGetAssetJob = jest.fn();
 const mockGetPlayerQuests = jest.fn();
+const mockSubmitTurn = jest.fn();
+const mockClearTurnError = jest.fn();
+const mockRecoverPendingTurn = jest.fn().mockResolvedValue(null);
 
 jest.mock('@/lib/api', () => ({
   getSessionSnapshot: (...args: unknown[]) => mockGetSessionSnapshot(...args),
   getAdventureLog: (...args: unknown[]) => mockGetAdventureLog(...args),
   generateSceneAsset: (...args: unknown[]) => mockGenerateSceneAsset(...args),
   generateBGM: (...args: unknown[]) => mockGenerateBGM(...args),
-  listSessionNpcs: (...args: unknown[]) => mockListSessionNpcs(...args),
+  getPlayerCurrentLocation: (...args: unknown[]) => mockGetPlayerCurrentLocation(...args),
+  getSessionActionAffordances: (...args: unknown[]) => mockGetSessionActionAffordances(...args),
   generatePortrait: (...args: unknown[]) => mockGeneratePortrait(...args),
   createPortraitJob: (...args: unknown[]) => mockCreatePortraitJob(...args),
   getAssetJob: (...args: unknown[]) => mockGetAssetJob(...args),
@@ -49,11 +54,19 @@ jest.mock('@/hooks/useTurnStream', () => ({
   useTurnStream: () => ({
     isStreaming: false,
     isPending: false,
+    isComplete: false,
     narration: '',
     error: null,
     usedFallback: false,
-    submitTurn: jest.fn(),
-    clearError: jest.fn(),
+    streamingDuration: 0,
+    currentStage: null,
+    stageHistory: [],
+    streamFallbackNotice: null,
+    recoveryState: 'idle',
+    lastResult: null,
+    submitTurn: mockSubmitTurn,
+    clearError: mockClearTurnError,
+    recoverPendingTurn: mockRecoverPendingTurn,
   }),
 }));
 
@@ -116,11 +129,35 @@ const mockLogEntries = [
 ];
 
 const mockNpcsAtLocation = [
-  { npc_id: 'npc-elder', name: '长老', location_id: 'loc-mountain-gate' },
-  { npc_id: 'npc-guard', name: '守卫', location_id: 'loc-mountain-gate' },
+  { npc_id: 'npc-elder', session_npc_id: 'state-elder', name: '长老' },
+  { npc_id: 'npc-guard', session_npc_id: 'state-guard', name: '守卫' },
 ];
 
-const mockNpcsEmpty: { npc_id: string; name: string; location_id: string }[] = [];
+const mockNpcsEmpty: typeof mockNpcsAtLocation = [];
+
+function currentLocation(npcs_present = mockNpcsEmpty) {
+  return {
+    location_id: 'loc-mountain-gate',
+    name: '山门',
+    description: '测试地点',
+    connections: [],
+    is_current: true,
+    danger_level: 'safe' as const,
+    npcs_present,
+    items_present: [],
+  };
+}
+
+const disabledLegacyAffordances = {
+  session_id: 'test-session',
+  enabled: false,
+  runtime_mode: 'legacy' as const,
+  interactions: [],
+  known_lore: [],
+  visible_items: [],
+  move_destinations: [],
+  outcome: null,
+};
 
 describe('GameAssetIntegration', () => {
   beforeEach(() => {
@@ -129,6 +166,8 @@ describe('GameAssetIntegration', () => {
     mockGenerateBGM.mockReturnValue(new Promise(() => {}));
     mockGeneratePortrait.mockReturnValue(new Promise(() => {}));
     mockGetPlayerQuests.mockResolvedValue([]);
+    mockGetPlayerCurrentLocation.mockResolvedValue(currentLocation());
+    mockGetSessionActionAffordances.mockResolvedValue(disabledLegacyAffordances);
     mockCreatePortraitJob.mockResolvedValue({
       job_id: 'job-portrait-1',
       asset_type: 'portrait',
@@ -139,7 +178,6 @@ describe('GameAssetIntegration', () => {
       created_at: '2025-01-01T00:00:00Z',
       updated_at: '2025-01-01T00:00:00Z',
     });
-    mockListSessionNpcs.mockResolvedValue({ session_id: 'test-session', npcs: mockNpcsAtLocation });
   });
 
   describe('test_renders_scene_background', () => {
@@ -301,7 +339,7 @@ describe('GameAssetIntegration', () => {
     it('renders NPCPortrait for NPCs at current location', async () => {
       mockGetSessionSnapshot.mockResolvedValue(mockSnapshot);
       mockGetAdventureLog.mockResolvedValue(mockLogEntries);
-      mockListSessionNpcs.mockResolvedValue({ session_id: 'test-session', npcs: mockNpcsAtLocation });
+      mockGetPlayerCurrentLocation.mockResolvedValue(currentLocation(mockNpcsAtLocation));
 
       const { container } = renderPage();
 
@@ -329,7 +367,7 @@ describe('GameAssetIntegration', () => {
     it('does not render NPCPortrait when no NPCs at current location', async () => {
       mockGetSessionSnapshot.mockResolvedValue(mockSnapshot);
       mockGetAdventureLog.mockResolvedValue(mockLogEntries);
-      mockListSessionNpcs.mockResolvedValue({ session_id: 'test-session', npcs: mockNpcsEmpty });
+      mockGetPlayerCurrentLocation.mockResolvedValue(currentLocation(mockNpcsEmpty));
 
       const { container } = renderPage();
 

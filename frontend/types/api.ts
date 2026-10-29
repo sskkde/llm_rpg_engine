@@ -137,9 +137,24 @@ export interface AdventureLogEntry {
 // Game Turn Types
 // =============================================================================
 
+export type StructuredActionType = 'move' | 'talk' | 'inspect' | 'idle' | 'wait' | 'take' | 'use';
+
+export interface StructuredPlayerAction {
+  action_type: StructuredActionType;
+  params?: {
+    target_location_id?: string;
+    target_npc_id?: string;
+    evidence_lore_id?: string;
+    interaction_id?: string;
+    target_item_id?: string;
+    duration_minutes?: number;
+  };
+}
+
 export interface TurnRequest {
   action: string;
   idempotency_key?: string;
+  structured_action?: StructuredPlayerAction;
 }
 
 export interface TurnResponse {
@@ -162,6 +177,60 @@ export interface TurnResponse {
   actions_committed: number;
   validation_passed: boolean;
   transaction_id: string;
+  idempotency_key?: string | null;
+  time_advance_result?: Record<string, unknown> | null;
+  action_resolution?: Record<string, unknown> | null;
+  content_outcome?: Record<string, unknown> | null;
+}
+
+export interface PublicContentVersion {
+  version_id: string;
+  version: string;
+  published_at: string;
+}
+
+export interface PublicContentPackage {
+  story_package_id: string;
+  versions: PublicContentVersion[];
+}
+
+export interface PublicContentCatalog {
+  packages: PublicContentPackage[];
+}
+
+export interface InstantiateContentVersionRequest {
+  story_package_id: string;
+  version_id: string;
+  runtime_mode: 'content_v1';
+}
+
+export interface InstantiateContentVersionResponse {
+  playthrough_instance_id: string;
+  session_id: string;
+  version_id: string;
+}
+
+export interface SessionActionAffordances {
+  session_id: string;
+  enabled: boolean;
+  runtime_mode: 'legacy' | 'content_v1';
+  engine_rules_version?: number | null;
+  location?: { location_id: string; name: string } | null;
+  interactions: Array<{ id: string; name: string; action: string }>;
+  known_lore: Array<{ id: string; name: string; text: string }>;
+  visible_items: Array<{
+    id: string;
+    name: string;
+    owner_type: 'location' | 'player';
+    player_can_take: boolean;
+    player_can_use: boolean;
+  }>;
+  move_destinations: Array<{
+    location_id: string;
+    name: string;
+    duration_minutes: number;
+  }>;
+  outcome?: { status: string; reason: string; tick: number } | null;
 }
 
 // =============================================================================
@@ -243,8 +312,13 @@ export interface TurnCompletedEvent {
   event: 'turn_completed';
   session_id: string;
   turn_index: number;
+  transaction_id: string;
+  idempotency_key: string;
+  events_committed: number;
+  actions_committed: number;
+  validation_passed: boolean;
   narration: string;
-  recommended_actions?: string[];
+  recommended_actions: string[];
   player_state: {
     entity_id?: string;
     name?: string;
@@ -257,6 +331,9 @@ export interface TurnCompletedEvent {
     day?: number;
     period?: string;
   };
+  time_advance_result?: Record<string, unknown> | null;
+  action_resolution?: Record<string, unknown> | null;
+  content_outcome?: Record<string, unknown> | null;
   timestamp: string;
 }
 
@@ -264,6 +341,8 @@ export interface TurnErrorEvent {
   event: 'turn_error';
   session_id: string;
   turn_index: number;
+  code?: string;
+  idempotency_key?: string;
   error_type: string;
   message: string;
   errors?: string[];
@@ -1471,6 +1550,10 @@ export interface PlayerLocation {
   is_current: boolean;
   danger_level: 'safe' | 'dangerous' | 'lethal';
   accessible?: boolean;
+  /** NPCs present at this location (player current-location projection). */
+  npcs_present?: PlayerLocationNPC[];
+  /** Items present at this location (player current-location projection). */
+  items_present?: PlayerLocationItem[];
 }
 
 export interface RawPlayerLocation {
@@ -1480,6 +1563,40 @@ export interface RawPlayerLocation {
   connections: string[];
   is_current: boolean;
   danger_level: number;
+  npcs_present?: RawPlayerLocationNPC[];
+  items_present?: RawPlayerLocationItem[];
+}
+
+export interface PlayerLocationNPC {
+  /** NPC template ID retained for portraits and public NPC metadata. */
+  npc_id: string;
+  /** Same-session NPC state ID used by authorized talk actions; absent means non-actionable. */
+  session_npc_id?: string | null;
+  name: string;
+  mood?: string | null;
+  status_flags?: Record<string, unknown>;
+}
+
+export interface RawPlayerLocationNPC {
+  npc_id: string;
+  session_npc_id?: string | null;
+  name: string;
+  mood?: string | null;
+  status_flags?: Record<string, unknown>;
+}
+
+export interface PlayerLocationItem {
+  item_id: string;
+  name: string;
+  item_type?: string;
+  quantity?: number;
+}
+
+export interface RawPlayerLocationItem {
+  item_id: string;
+  name: string;
+  item_type?: string;
+  quantity?: number;
 }
 
 // =============================================================================

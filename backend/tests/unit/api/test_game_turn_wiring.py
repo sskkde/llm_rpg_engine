@@ -292,14 +292,17 @@ class TestStreamingEndpointCallsExecuteTurnService:
         mock_result = MagicMock()
         mock_result.turn_no = 1
         mock_result.transaction_id = "txn_test"
-        mock_result.events_committed = []
-        mock_result.actions_committed = []
-        mock_result.world_time = "修仙历 春 第1日 辰时"
+        mock_result.idempotency_key = None
+        mock_result.events_committed = 0
+        mock_result.actions_committed = 0
+        mock_result.world_time = {"calendar": "修仙历", "season": "春", "day": 1, "period": "辰时"}
         mock_result.narration = "测试叙述"
         mock_result.recommended_actions = []
         mock_result.player_state = {}
+        mock_result.validation_passed = True
         mock_result.time_advance_result = None
         mock_result.action_resolution = None
+        mock_result.content_outcome = None
         
         with patch('llm_rpg.api.streaming.execute_turn_service', return_value=mock_result) as mock_service:
             from llm_rpg.api.streaming import execute_turn_stream

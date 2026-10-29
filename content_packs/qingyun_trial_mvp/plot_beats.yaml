@@ -1,0 +1,13 @@
+plot_beats:
+  - id: anomaly_beat
+    name: 阵法异常
+    description: tick 12 的可感知阵法异常，改变入峰规则。
+    trigger:
+      type: on_time_crossed
+      due_tick: 12
+      phase: environment
+    effects:
+      - type: flag_set
+        key: formation_anomaly
+        value: true
+    visibility: conditional

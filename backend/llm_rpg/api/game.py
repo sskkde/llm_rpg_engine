@@ -6,13 +6,21 @@ Provides endpoints for executing game turns with full transaction support.
 
 from typing import Any, Dict, List, Optional
 from datetime import datetime
+import time
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from ..storage.database import get_db
-from ..storage.models import SessionModel, SessionStateModel, SessionPlayerStateModel
+from ..storage.models import (
+    SessionModel,
+    SessionStateModel,
+    SessionPlayerStateModel,
+    EventLogModel,
+    TurnTransactionModel,
+)
 from ..storage.repositories import (
     SessionRepository,
     SessionStateRepository,
@@ -30,15 +38,20 @@ from ..core.turn_orchestrator import TurnOrchestrator, TurnValidationError
 from ..core.turn_service import (
     execute_turn_service,
     SessionNotFoundError as TurnServiceSessionNotFoundError,
+    StoryEndedError,
     TurnServiceError,
     TurnBudgetExceededError,
     TurnClaimConflictError,
     TurnRecoveryIncompleteError,
+    TurnReceiptPendingError,
     TurnValidationError as TurnServiceValidationError,
     LLMConfigurationError,
     _create_llm_service_from_config,
 )
 from ..core.state_reconstruction import reconstruct_canonical_state, StateReconstructionError
+from ..core.turn_response import (
+    TurnResponsePending, execute_with_response_deadline, is_mvp_world,
+)
 from ..core.canonical_state import CanonicalStateManager
 from ..core.projections import resolve_content_public_visibility
 from ..llm.service import LLMService
@@ -109,10 +122,27 @@ def get_or_create_orchestrator(game_id: str, db: Session) -> TurnOrchestrator:
     return orchestrator
 
 
+class StructuredActionRequest(BaseModel):
+    """An explicit structured player action (wire contract 3, rules 2 sessions)."""
+
+    action_type: str = Field(..., description="One of move/talk/inspect/idle/wait/take/use")
+    params: Optional[Dict[str, Any]] = Field(
+        None, description="Bounded action parameters (target ids, wait minutes)"
+    )
+
+
 class TurnRequest(BaseModel):
     action: str = Field(..., description="Player action input")
     idempotency_key: Optional[str] = Field(None, description="Idempotency key for deduplication")
     request_fingerprint: Optional[str] = Field(None, description="Canonical request fingerprint")
+    structured_action: Optional[StructuredActionRequest] = Field(
+        None,
+        description=(
+            "Explicit structured action. Hashed under the v2 fingerprint protocol "
+            "and authorized against the session's content version; never via the "
+            "client-supplied request_fingerprint."
+        ),
+    )
 
 
 class TurnResponse(BaseModel):
@@ -131,6 +161,8 @@ class TurnResponse(BaseModel):
     # read back verbatim on a same-key recovery and is ``None`` for a legacy
     # snapshot that predates the field (never recomputed on read).
     action_resolution: Optional[Dict[str, Any]] = None
+    # Rules 2 terminal outcome ({status, reason, tick}) once the story has ended.
+    content_outcome: Optional[Dict[str, Any]] = None
 
 
 class ReplayRequest(BaseModel):
@@ -267,29 +299,36 @@ def execute_turn(
     
     If validation fails, no state changes are committed and an audit error is recorded.
     """
+    started_at = time.monotonic()
     session_repo = SessionRepository(db)
     session = session_repo.get_by_id(session_id)
-    
     if not session:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Session not found"
-        )
-    
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
     if session.user_id != current_user.id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Access denied"
-        )
-
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    bounded_response = is_mvp_world(db, session.world_id)
+    effective_key = request.idempotency_key or str(uuid.uuid4())
+    arguments = {
+        "session_id": session_id,
+        "player_input": request.action,
+        "request_fingerprint": request.request_fingerprint,
+        "structured_action": (
+            request.structured_action.model_dump(exclude_none=True)
+            if request.structured_action is not None else None
+        ),
+    }
     try:
-        result = execute_turn_service(
-            db=db,
-            session_id=session_id,
-            player_input=request.action,
-            idempotency_key=request.idempotency_key,
-            request_fingerprint=request.request_fingerprint,
-        )
+        if bounded_response:
+            factory = sessionmaker(bind=db.get_bind(), autoflush=False, expire_on_commit=False)
+            # Release this handler's read transaction. Only the worker owns the
+            # independent Session used by the authoritative turn service.
+            db.rollback()
+            result = execute_with_response_deadline(
+                execute_turn_service, factory, started_at=started_at,
+                idempotency_key=effective_key, **arguments,
+            )
+        else:
+            result = execute_turn_service(db=db, idempotency_key=effective_key, **arguments)
 
         return TurnResponse(
             turn_index=result.turn_no,
@@ -304,6 +343,22 @@ def execute_turn(
             idempotency_key=result.idempotency_key,
             time_advance_result=result.time_advance_result,
             action_resolution=result.action_resolution,
+            content_outcome=(
+                result.content_outcome if isinstance(result.content_outcome, dict) else None
+            ),
+        )
+    except (TurnResponsePending, TurnReceiptPendingError) as e:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": e.code, "idempotency_key": e.idempotency_key,
+                    "message": "结果待确认，请查询原请求，不要创建新请求重试"},
+        )
+    except StoryEndedError as e:
+        # A post-terminal session refuses new actions read-only: 409 with the
+        # saved outcome, never a re-run and never a fresh adjudication.
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": e.code, "message": str(e), "outcome": e.outcome},
         )
     except TurnClaimConflictError as e:
         raise HTTPException(
@@ -367,6 +422,225 @@ def execute_turn(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(e)
         )
+
+
+class TurnStatusResponse(BaseModel):
+    """Read-only claim adjudication for one idempotency key."""
+
+    session_id: str
+    idempotency_key: str
+    status: str
+    transaction_id: Optional[str] = None
+    turn_no: Optional[int] = None
+    request_fingerprint: Optional[str] = None
+    fact_deadline_at: Optional[str] = None
+    result: Optional[Dict[str, Any]] = None
+
+
+class LatestTurnStatusResponse(BaseModel):
+    """Latest owner-visible pending or committed receipt for a session."""
+
+    session_id: str
+    status: str
+    idempotency_key: Optional[str] = None
+    transaction_id: Optional[str] = None
+    turn_no: Optional[int] = None
+    request_fingerprint: Optional[str] = None
+    fact_deadline_at: Optional[str] = None
+    result: Optional[Dict[str, Any]] = None
+
+
+def _public_saved_turn_result(
+    db: Session,
+    session_id: str,
+    claim: TurnTransactionModel,
+) -> Optional[Dict[str, Any]]:
+    """Project only a complete, persisted player-turn result for recovery.
+
+    A claim marked committed is authoritative even when its receipt snapshot is
+    absent or partial. In that case return no result (the caller keeps the key
+    locked) rather than synthesizing defaults that could hide committed facts.
+    """
+    event = (
+        db.query(EventLogModel)
+        .filter(
+            EventLogModel.session_id == session_id,
+            EventLogModel.turn_no == claim.turn_no,
+            EventLogModel.event_type == "player_turn",
+        )
+        .one_or_none()
+    )
+    if event is None or not isinstance(event.result_json, dict):
+        return None
+
+    result_json = event.result_json
+    snapshot = result_json.get("turn_result_v1")
+    if not isinstance(snapshot, dict):
+        snapshot = result_json
+    required = {
+        "world_time",
+        "player_state",
+        "events_committed",
+        "actions_committed",
+        "validation_passed",
+    }
+    if (
+        not required.issubset(snapshot)
+        or snapshot.get("recovery_status") == "legacy_partial"
+        or not isinstance(snapshot.get("world_time"), dict)
+        or not isinstance(snapshot.get("player_state"), dict)
+        or not isinstance(snapshot.get("validation_passed"), bool)
+    ):
+        return None
+
+    narration = event.narrative_text
+    if not isinstance(narration, str):
+        narration = snapshot.get("narration", result_json.get("narration"))
+    if not isinstance(narration, str):
+        return None
+
+    # This must be the outcome frozen with this receipt. Never read current
+    # session state here: it could belong to a later turn than this claim.
+    content_outcome = snapshot.get("content_outcome", result_json.get("content_outcome"))
+
+    transaction_id = (
+        snapshot.get("transaction_id")
+        or result_json.get("transaction_id")
+        or claim.id
+    )
+    return {
+        "turn_index": snapshot.get("turn_no", claim.turn_no),
+        "narration": narration,
+        "recommended_actions": (
+            snapshot.get("recommended_actions", result_json.get("recommended_actions", []))
+            if isinstance(snapshot.get("recommended_actions", result_json.get("recommended_actions", [])), list)
+            else []
+        ),
+        "world_time": snapshot["world_time"],
+        "player_state": snapshot["player_state"],
+        "events_committed": snapshot["events_committed"],
+        "actions_committed": snapshot["actions_committed"],
+        "validation_passed": snapshot["validation_passed"],
+        "transaction_id": transaction_id,
+        "idempotency_key": claim.idempotency_key,
+        "time_advance_result": snapshot.get(
+            "time_advance_result", result_json.get("time_advance_result")
+        ),
+        "action_resolution": snapshot.get(
+            "action_resolution", result_json.get("action_resolution")
+        ),
+        "content_outcome": content_outcome,
+    }
+
+
+def _owner_session_or_404(
+    session_id: str,
+    current_user: UserModel,
+    db: Session,
+) -> SessionModel:
+    session = SessionRepository(db).get_by_id(session_id)
+    if not session:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    if session.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+    return session
+
+
+@router.get("/sessions/{session_id}/turn-status", response_model=TurnStatusResponse)
+def get_turn_status(
+    session_id: str,
+    idempotency_key: str,
+    current_user: UserModel = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Owner-only, read-only status query for one session + idempotency key.
+
+    GET never claims, replays, generates narration, or repairs data. A committed
+    claim without a complete saved result remains committed with ``result=null``.
+    """
+    _owner_session_or_404(session_id, current_user, db)
+    row = (
+        db.query(TurnTransactionModel)
+        .filter(
+            TurnTransactionModel.session_id == session_id,
+            TurnTransactionModel.idempotency_key == idempotency_key,
+        )
+        .one_or_none()
+    )
+    if row is None:
+        return TurnStatusResponse(
+            session_id=session_id,
+            idempotency_key=idempotency_key,
+            status="unknown",
+        )
+
+    result_payload = (
+        _public_saved_turn_result(db, session_id, row)
+        if row.status == "committed"
+        else None
+    )
+    return TurnStatusResponse(
+        session_id=session_id,
+        idempotency_key=idempotency_key,
+        status=str(row.status or "unknown"),
+        transaction_id=row.id,
+        turn_no=row.turn_no,
+        request_fingerprint=row.request_fingerprint,
+        fact_deadline_at=row.fact_deadline_at.isoformat() if row.fact_deadline_at else None,
+        result=result_payload,
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/latest-turn-status",
+    response_model=LatestTurnStatusResponse,
+)
+def get_latest_turn_status(
+    session_id: str,
+    acknowledged_key: Optional[str] = None,
+    current_user: UserModel = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Return the latest pending/unacknowledged committed receipt, read-only.
+
+    ``acknowledged_key`` lets a client suppress the same already-rendered
+    committed receipt. It never suppresses a pending or incomplete committed
+    claim. This endpoint never claims, executes, retries or repairs a turn.
+    """
+    _owner_session_or_404(session_id, current_user, db)
+    row = (
+        db.query(TurnTransactionModel)
+        .filter(
+            TurnTransactionModel.session_id == session_id,
+            TurnTransactionModel.status.in_(("pending", "committed")),
+        )
+        .order_by(TurnTransactionModel.turn_no.desc())
+        .first()
+    )
+    if row is None:
+        return LatestTurnStatusResponse(session_id=session_id, status="none")
+
+    result_payload = (
+        _public_saved_turn_result(db, session_id, row)
+        if row.status == "committed"
+        else None
+    )
+    if (
+        row.status == "committed"
+        and row.idempotency_key == acknowledged_key
+        and result_payload is not None
+    ):
+        return LatestTurnStatusResponse(session_id=session_id, status="none")
+    return LatestTurnStatusResponse(
+        session_id=session_id,
+        status=str(row.status or "unknown"),
+        idempotency_key=row.idempotency_key,
+        transaction_id=row.id,
+        turn_no=row.turn_no,
+        request_fingerprint=row.request_fingerprint,
+        fact_deadline_at=row.fact_deadline_at.isoformat() if row.fact_deadline_at else None,
+        result=result_payload,
+    )
 
 
 @router.post("/sessions/{session_id}/replay", response_model=ReplayResponse)

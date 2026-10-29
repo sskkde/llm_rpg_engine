@@ -304,9 +304,9 @@ def _memory_fact_values(ids, row_id, derivation_key, fact_key):
     }
 
 
-def test_migration_head_is_026():
+def test_migration_head_is_027():
     config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
-    assert ScriptDirectory.from_config(config).get_current_head() == "026"
+    assert ScriptDirectory.from_config(config).get_current_head() == "027"
 
 
 def test_upgrade_preserves_existing_rows_and_null_columns(pg_database):

@@ -583,6 +583,14 @@ class WorkingState:
     npc_goals: Dict[str, str] = field(default_factory=dict)
     npc_current_plans: Dict[str, Any] = field(default_factory=dict)
     route_overrides: Dict[str, bool] = field(default_factory=dict)
+    # Content cognition overlay (engine rules 2). Subject knowledge maps a
+    # subject ref ("player" or an NPC code) to its set of revealed lore ids;
+    # npc_beliefs maps an NPC code to {claim_ref: value}; terminal_outcome is
+    # the first-set {status, reason, tick} record. Legacy rules 1 bundles and
+    # the phase-3 profile never touch these fields.
+    subject_knowledge: Dict[str, Any] = field(default_factory=dict)
+    npc_beliefs: Dict[str, Any] = field(default_factory=dict)
+    terminal_outcome: Optional[Dict[str, Any]] = None
 
     def copy(self) -> "WorkingState":
         """Deep-enough copy: the advance must never mutate its input."""
@@ -606,6 +614,9 @@ class WorkingState:
             npc_goals=copy.deepcopy(self.npc_goals),
             npc_current_plans=copy.deepcopy(self.npc_current_plans),
             route_overrides=copy.deepcopy(self.route_overrides),
+            subject_knowledge=copy.deepcopy(self.subject_knowledge),
+            npc_beliefs=copy.deepcopy(self.npc_beliefs),
+            terminal_outcome=copy.deepcopy(self.terminal_outcome),
         )
 
     def route_key(self, from_code: str, to_code: str) -> str:
@@ -641,6 +652,9 @@ class PlayerActionSpec:
     duration_minutes: int
     target_location_code: Optional[str] = None
     target_actor_code: Optional[str] = None
+    # Rules 2 target ref: the item for take/use, the NPC for talk, the
+    # interaction id for inspect. Unused by rules 1 and the phase-3 profile.
+    target_ref: Optional[str] = None
     refused: bool = False
     detail_code: Optional[str] = None
     detail_message: Optional[str] = None

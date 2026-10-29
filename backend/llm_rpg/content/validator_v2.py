@@ -1,4 +1,4 @@
-"""Compile-time reference and cross-section validation for content v2 packs."""
+"""Compile-time reference and cross-section validation for content v2/v3 packs."""
 
 from __future__ import annotations
 
@@ -11,11 +11,18 @@ from pydantic import RootModel
 from llm_rpg.models.content_v2 import (
     ActorAliveConditionDef,
     ActorAtLocationConditionDef,
+    BeliefCorrectEffectDef,
+    BeliefIsConditionDef,
+    KnowledgeHasConditionDef,
+    KnowledgeRevealEffectDef,
+    OutcomeSetEffectDef,
+    NpcActionStartEffectDefV3,
     ConditionAllDef,
     ConditionAnyDef,
     ConditionDef,
     ConditionNotDef,
     ContentPackV2,
+    ContentPackV3,
     ContentV2Error,
     EventScheduleEffectDef,
     FlagEqualsConditionDef,
@@ -24,7 +31,10 @@ from llm_rpg.models.content_v2 import (
     ItemOwnerIsConditionDef,
     ItemTransferEffectDef,
     ItemUseEffectDef,
+    KnowledgeHasConditionDef,
+    KnowledgeRevealEffectDef,
     NpcActionStartEffectDef,
+    OutcomeSetEffectDef,
     PlanStartEffectDef,
     RouteOpenConditionDef,
     RouteSetOpenEffectDef,
@@ -39,7 +49,18 @@ def _unwrap_root(value: Any) -> Any:
 
 
 def validate_pack_v2(pack: ContentPackV2) -> list[ContentV2Error]:
-    """Return all detected content errors without stopping at the first one."""
+    """Return all detected schema 2 content errors without stopping at the first one."""
+    return _validate_pack(pack)
+
+
+def validate_pack_v3(pack: ContentPackV3) -> list[ContentV2Error]:
+    """Return all detected schema 3 content errors without stopping at the first one."""
+    return _validate_pack(pack)
+
+
+def _validate_pack(pack: ContentPackV2 | ContentPackV3) -> list[ContentV2Error]:
+    """Shared cross-section validation; v3 nodes can only appear in v3 packs
+    because the frozen pydantic unions reject them at the model layer."""
     issues: list[ContentV2Error] = []
     all_ids: dict[str, tuple[str, str]] = {}
     kinds_by_id: dict[str, set[str]] = defaultdict(set)
@@ -58,7 +79,7 @@ def validate_pack_v2(pack: ContentPackV2) -> list[ContentV2Error]:
 
     # Only authored definitions participate in reference-kind resolution.
     add_identity(pack.world.id, "world", "world.id")
-    for kind, section in (
+    sections = (
         ("location", "locations"),
         ("character", "characters"),
         ("item", "items"),
@@ -70,13 +91,36 @@ def validate_pack_v2(pack: ContentPackV2) -> list[ContentV2Error]:
         ("quest", "quests"),
         ("plot_beat", "plot_beats"),
         ("faction", "factions"),
-    ):
-        for index, definition in enumerate(getattr(pack, section)):
+        ("lore", "lore"),
+        ("interaction", "interactions"),
+        ("outcome", "outcomes"),
+        ("ability", "abilities"),
+        ("event", "events"),
+    )
+    for kind, section in sections:
+        for index, definition in enumerate(getattr(pack, section, ()) or ()):
             add_identity(definition.id, kind, f"{section}.{index}.id")
     # Quest steps have stable IDs too, but are not top-level reference kinds.
     for quest_index, quest in enumerate(pack.quests):
         for step_index, step in enumerate(quest.steps):
             add_identity(step.id, "quest_step", f"quests.{quest_index}.steps.{step_index}.id")
+
+    # Schema 3 registries: belief claim refs per NPC and terminal outcome reason
+    # codes. Both close the rule vocabulary to declared identifiers only.
+    declared_claims: dict[str, set[str]] = defaultdict(set)
+    for belief_index, belief in enumerate(getattr(pack, "initial_beliefs", ()) or ()):
+        key = (belief.npc_id, belief.claim_ref)
+        if belief.claim_ref in declared_claims.get(belief.npc_id, set()):
+            issues.append(ContentV2Error(
+                "CONTENT_DUPLICATE_ID",
+                f"initial_beliefs.{belief_index}",
+                f"duplicate claim ref {belief.claim_ref!r} for npc {belief.npc_id!r}",
+            ))
+        else:
+            declared_claims[belief.npc_id].add(belief.claim_ref)
+    outcome_reasons: set[str] = {
+        outcome.reason_code for outcome in (getattr(pack, "outcomes", ()) or ())
+    }
 
     def reference(value: Any, expected_kind: str, path: str) -> None:
         if not isinstance(value, str):
@@ -170,6 +214,17 @@ def validate_pack_v2(pack: ContentPackV2) -> list[ContentV2Error]:
             elif isinstance(node, ItemHasConditionDef):
                 reference(node.item, "item", f"{node_path}.item")
                 actor_reference(node.actor, f"{node_path}.actor")
+            elif isinstance(node, KnowledgeHasConditionDef):
+                actor_reference(node.subject, f"{node_path}.subject")
+                reference(node.lore, "lore", f"{node_path}.lore")
+            elif isinstance(node, BeliefIsConditionDef):
+                reference(node.npc, "character", f"{node_path}.npc")
+                if node.claim_ref not in declared_claims.get(node.npc, set()):
+                    issues.append(ContentV2Error(
+                        "CONTENT_DANGLING_REF",
+                        f"{node_path}.claim_ref",
+                        f"claim ref {node.claim_ref!r} is not declared for npc {node.npc!r} in initial_beliefs",
+                    ))
 
         walk(condition, path, 1)
         if deepest > 8:
@@ -201,6 +256,13 @@ def validate_pack_v2(pack: ContentPackV2) -> list[ContentV2Error]:
             reference(effect.actor, "character", f"{path}.actor")
             if effect.target is not None and effect.action == "move":
                 reference(effect.target, "location", f"{path}.target")
+        elif isinstance(effect, NpcActionStartEffectDefV3):
+            reference(effect.actor, "character", f"{path}.actor")
+            if effect.target is not None:
+                if effect.action == "move":
+                    reference(effect.target, "location", f"{path}.target")
+                elif effect.action in {"take", "use", "transfer"}:
+                    reference(effect.target, "item", f"{path}.target")
         elif isinstance(effect, PlanStartEffectDef):
             reference(effect.actor, "character", f"{path}.actor")
             reference(effect.goal, "goal", f"{path}.goal")
@@ -212,6 +274,24 @@ def validate_pack_v2(pack: ContentPackV2) -> list[ContentV2Error]:
                 actor_reference(effect.actor, f"{path}.actor")
         elif isinstance(effect, EventScheduleEffectDef):
             reference(effect.rule, "rule", f"{path}.rule")
+        elif isinstance(effect, KnowledgeRevealEffectDef):
+            reference(effect.lore, "lore", f"{path}.lore")
+        elif isinstance(effect, BeliefCorrectEffectDef):
+            reference(effect.npc, "character", f"{path}.npc")
+            if effect.claim_ref not in declared_claims.get(effect.npc, set()):
+                issues.append(ContentV2Error(
+                    "CONTENT_DANGLING_REF",
+                    f"{path}.claim_ref",
+                    f"claim ref {effect.claim_ref!r} is not declared for npc {effect.npc!r} in initial_beliefs",
+                ))
+            reference(effect.evidence, "lore", f"{path}.evidence")
+        elif isinstance(effect, OutcomeSetEffectDef):
+            if effect.reason not in outcome_reasons:
+                issues.append(ContentV2Error(
+                    "CONTENT_DANGLING_REF",
+                    f"{path}.reason",
+                    f"outcome reason {effect.reason!r} is not declared in the outcomes section",
+                ))
 
     # Shared authored-definition references.
     for index, location in enumerate(pack.locations):
@@ -367,5 +447,15 @@ def validate_pack_v2(pack: ContentPackV2) -> list[ContentV2Error]:
                 "faction",
                 f"factions.{faction_index}.relationships.{relationship_index}.target_faction_id",
             )
+
+    # Schema 3 section references: interactions bind to one location and may
+    # only reveal declared lore; initial beliefs bind to declared characters.
+    for index, interaction in enumerate(getattr(pack, "interactions", ()) or ()):
+        path = f"interactions.{index}"
+        reference(interaction.location_id, "location", f"{path}.location_id")
+        for reveal_index, lore_id in enumerate(interaction.reveals):
+            reference(lore_id, "lore", f"{path}.reveals.{reveal_index}")
+    for index, belief in enumerate(getattr(pack, "initial_beliefs", ()) or ()):
+        reference(belief.npc_id, "character", f"initial_beliefs.{index}.npc_id")
 
     return issues

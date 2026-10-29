@@ -367,11 +367,40 @@ class StoryPackageVersionModel(Base):
     runtime_bundle_json = Column(JSON, nullable=True)
     runtime_hash = Column(String(64), nullable=True)
     runtime_schema_version = Column(Integer, nullable=True)
+    # Engine rules version for bundle schema 2 (MVP authoring). NULL means the
+    # legacy rules 1 semantics; it is never rewritten after publish.
+    engine_rules_version = Column(Integer, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("story_package_id", "version"),
         Index("idx_spv_story_package_id", "story_package_id"),
         Index("idx_spv_status", "status"),
+    )
+
+
+class ContentAuthoringDraftModel(Base):
+    """A database-persisted authoring draft; never the published manifest.
+
+    The draft document is the editable truth for authors. Publishing captures
+    the document once, validates and compiles it into an immutable story
+    package version; the published SPV manifest is never edited in place.
+    """
+
+    __tablename__ = "content_authoring_drafts"
+
+    id = Column(String, primary_key=True, default=generate_uuid)
+    title = Column(String, nullable=False)
+    document_json = Column(JSON, nullable=False)
+    revision = Column(Integer, nullable=False, default=1)
+    author_id = Column(String, ForeignKey("users.id"), nullable=True)
+    source_version_id = Column(String, ForeignKey("story_package_versions.id"), nullable=True)
+    last_published_version_id = Column(String, ForeignKey("story_package_versions.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+    updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
+
+    __table_args__ = (
+        Index("idx_content_authoring_drafts_author", "author_id"),
+        Index("idx_content_authoring_drafts_source", "source_version_id"),
     )
 
 
@@ -842,6 +871,9 @@ class TurnTransactionModel(Base):
     committed_at = Column(DateTime, nullable=True)
     aborted_at = Column(DateTime, nullable=True)
     error_json = Column(JSON, nullable=True)
+    # Fact-commit deadline (admission time + 90s) for new-profile claims only.
+    # NULL keeps the legacy unlimited-lease semantics for old claims.
+    fact_deadline_at = Column(DateTime, nullable=True)
 
     session = relationship("SessionModel", back_populates="turn_transactions")
     game_events = relationship("GameEventModel", back_populates="transaction")
@@ -1008,6 +1040,12 @@ class NPCBeliefModel(Base):
     created_turn = Column(Integer, nullable=False)
     last_updated_turn = Column(Integer, nullable=False)
     embedding = Column(JSON, nullable=True)
+    # Structured content beliefs (engine rules 2). Legacy rows keep all four
+    # columns NULL: they are never backfilled, certified, or cleaned up.
+    content_claim_ref = Column(String, nullable=True)
+    content_value_json = Column(JSON, nullable=True)
+    # Real GameEvent source for a correction; NULL for initialization beliefs.
+    source_game_event_id = Column(String, ForeignKey("game_events.id"), nullable=True)
 
     session = relationship("SessionModel", back_populates="npc_beliefs")
 
@@ -1015,6 +1053,7 @@ class NPCBeliefModel(Base):
         Index("idx_npc_beliefs_session", "session_id"),
         Index("idx_npc_beliefs_npc", "session_id", "npc_id"),
         Index("idx_npc_beliefs_type", "session_id", "belief_type"),
+        UniqueConstraint("session_id", "npc_id", "content_claim_ref", name="uq_npc_beliefs_content_claim"),
     )
 
 

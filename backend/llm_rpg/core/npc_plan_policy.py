@@ -148,6 +148,22 @@ def evaluate_condition_value(
         owns = (owner_type, owner_ref) == (("player", "player") if subject == "player" else ("character", subject))
         return ConditionValue.TRUE if owns else ConditionValue.FALSE
 
+    if operator == "knowledge_has":
+        knowledge = _attr_or_item(state, "subject_knowledge", {})
+        subject = args["subject"]
+        known = knowledge.get(subject) if isinstance(knowledge, Mapping) else None
+        # An unknown subject simply knows nothing; lore ids are compile-validated
+        # against the declared lore set, so the condition is always decidable.
+        return ConditionValue.TRUE if isinstance(known, (set, frozenset)) and args["lore"] in known else ConditionValue.FALSE
+
+    if operator == "belief_is":
+        beliefs = _attr_or_item(state, "npc_beliefs", {})
+        npc_beliefs = beliefs.get(args["npc"]) if isinstance(beliefs, Mapping) else None
+        if not isinstance(npc_beliefs, Mapping):
+            return ConditionValue.FALSE
+        current = npc_beliefs.get(args["claim_ref"])
+        return ConditionValue.TRUE if current == args["value"] else ConditionValue.FALSE
+
     # The compiler rejects this branch; keep runtime evaluation fail-closed.
     return ConditionValue.UNKNOWN
 

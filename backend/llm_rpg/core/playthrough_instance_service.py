@@ -195,8 +195,8 @@ def _initialize_content_v1_state(
     """Persist a content_v1-only baseline and its finite initial schedule."""
     from ..models.content_v2 import CONTENT_PROFILE_ID
     from .content_runtime import (
-        CONTENT_RUN_STATE_SCHEMA_VERSION,
         ContentRunState,
+        _run_state_schema_version,
         decode_content_step_conditions,
         encode_content_step_conditions,
         is_content_conditions,
@@ -223,7 +223,7 @@ def _initialize_content_v1_state(
     is_new_run_state = existing_run_state is None
     if is_new_run_state:
         run_state = ContentRunState(
-            schema_version=CONTENT_RUN_STATE_SCHEMA_VERSION,
+            schema_version=_run_state_schema_version(engine_rules_version),
             profile_id=CONTENT_PROFILE_ID,
             binding_hash=runtime_hash,
             engine_rules_version=engine_rules_version,
@@ -233,6 +233,11 @@ def _initialize_content_v1_state(
             flags=dict(initial_state.flags),
             route_overrides=dict(initial_state.route_overrides),
             pending_steps=tuple(step.step_key for step in initial_steps),
+            subject_knowledge={
+                subject: sorted(lore_ids)
+                for subject, lore_ids in (initial_state.subject_knowledge or {}).items()
+            },
+            outcome=None,
         )
         global_flags = merge_content_run_state(
             session_state.global_flags_json if session_state is not None else None,
@@ -372,6 +377,65 @@ def _initialize_content_v1_state(
                 status="pending",
             ))
 
+    if engine_rules_version >= 2:
+        _seed_initial_content_beliefs(
+            db,
+            session_id=session_id,
+            rules=rules,
+            npcs_by_code=npcs_by_code,
+        )
+
+
+def _seed_initial_content_beliefs(
+    db: DBSession,
+    *,
+    session_id: str,
+    rules: Any,
+    npcs_by_code: dict[str, NPCTemplateModel],
+) -> None:
+    """Persist the frozen initial NPC beliefs in the instance-creation transaction.
+
+    Initialization rows carry a NULL GameEvent FK by design: no perception
+    event is fabricated. Later corrections upsert the same row with a real
+    evidence disclosure event id.
+    """
+    from ..storage.models import NPCBeliefModel
+    from .content_publish_service import ContentPublishError
+
+    initial_state = rules.initial_state()
+    for npc_code, claims in (initial_state.npc_beliefs or {}).items():
+        template = npcs_by_code.get(npc_code)
+        if template is None:
+            raise ContentPublishError(
+                "CONTENT_BINDING_MISMATCH",
+                f"initial belief references unmaterialized character {npc_code!r}",
+                path=f"{session_id}.initial_beliefs.{npc_code}",
+            )
+        for claim_ref in sorted(claims):
+            existing = db.query(NPCBeliefModel).filter_by(
+                session_id=session_id,
+                npc_id=template.id,
+                content_claim_ref=claim_ref,
+            ).one_or_none()
+            if existing is not None:
+                continue
+            value = claims[claim_ref]
+            db.add(NPCBeliefModel(
+                id=generate_uuid(),
+                session_id=session_id,
+                npc_id=template.id,
+                belief_type="content_belief",
+                content=f"initial belief {npc_code}.{claim_ref}",
+                confidence=0.9,
+                truth_status="initialized",
+                source_event_id=None,
+                created_turn=0,
+                last_updated_turn=0,
+                content_claim_ref=claim_ref,
+                content_value_json=value,
+                source_game_event_id=None,
+            ))
+
 
 def create_content_v1_instance(
     db: DBSession,
@@ -389,8 +453,6 @@ def create_content_v1_instance(
 
     with TurnUnitOfWork(db, guard_commits=True) as uow:
         bundle, runtime_hash = load_published_bundle(db, version_id=version_id)
-        data = build_compiled_rules(bundle, binding_hash=runtime_hash)
-        rules = CompiledContentRules(data)
         spv = db.get(StoryPackageVersionModel, version_id)
         if spv is None:  # load_published_bundle already checks; retain a closed guard.
             raise ContentPublishError("CONTENT_BUNDLE_MISSING", f"version {version_id} is missing", path=version_id)
@@ -432,6 +494,19 @@ def create_content_v1_instance(
             )
         engine_rules_version = profile.get("engine_rules_version")
         bundle_schema_version = profile["schema_version"]
+        if (
+            isinstance(engine_rules_version, bool)
+            or not isinstance(engine_rules_version, int)
+            or engine_rules_version < 1
+            or engine_rules_version != (spv.engine_rules_version or 1)
+        ):
+            raise ContentPublishError(
+                "CONTENT_BINDING_MISMATCH",
+                f"world profile engine rules version is inconsistent for version {version_id}",
+                path=f"{version_id}.engine_rules_version",
+            )
+        data = build_compiled_rules(bundle, binding_hash=runtime_hash, engine_rules_version=engine_rules_version)
+        rules = CompiledContentRules(data)
 
         locations_by_code = _world_templates_by_code(db, LocationModel, world.id, "locations")
         npcs_by_code = _world_templates_by_code(db, NPCTemplateModel, world.id, "characters")

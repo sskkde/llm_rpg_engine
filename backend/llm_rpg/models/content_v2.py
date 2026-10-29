@@ -26,6 +26,14 @@ ENGINE_RULES_VERSION = 1
 CONTENT_PROFILE_ID = "content_v1"
 CONTENT_NAMESPACE = "__content_simulation"
 
+# MVP authoring (schema 3) versions. The schema 2 -> bundle 1 / rules 1 pair is
+# frozen: its hashes and interpretation semantics must never change. Schema 3
+# source packages compile to bundle 2 under engine rules 2 and are dispatched by
+# the saved version, never by package name.
+PACK_SCHEMA_VERSION_V3 = 3
+BUNDLE_SCHEMA_VERSION_V2 = 2
+ENGINE_RULES_VERSION_V2 = 2
+
 
 class ContentV2Error(Exception):
     """Raised for a rejected content definition."""
@@ -144,6 +152,13 @@ class PlotBeatVisibility(str, Enum):
     REVEALED = "revealed"
 
 
+class OutcomeStatus(str, Enum):
+    """Frozen terminal-outcome vocabulary; the first outcome wins."""
+
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+
+
 class StrictModel(BaseModel):
     """Base for frozen content models; all schema extras are forbidden."""
 
@@ -246,7 +261,8 @@ def _check_finite(value: Any, active: set[int] | None = None) -> None:
 def _content_error_from_validation(exc: ValidationError) -> ContentV2Error:
     details = exc.errors(include_url=False)
     known_condition_types = {
-        "flag_equals", "actor_alive", "actor_at_location", "route_open", "item_owner_is", "item_has"
+        "flag_equals", "actor_alive", "actor_at_location", "route_open", "item_owner_is", "item_has",
+        "knowledge_has", "belief_is",
     }
     unknown_condition_types = [
         item for item in details
@@ -775,3 +791,359 @@ class ContentPackV2(StrictModel):
     quests: list[QuestDef] = Field(default_factory=list)
     plot_beats: list[PlotBeatDef] = Field(default_factory=list)
     factions: list[FactionDef] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Schema 3 (MVP authoring) definitions
+# ---------------------------------------------------------------------------
+# Schema 3 reuses every schema 2 section model unchanged and adds the closed
+# vocabulary needed by the MVP story chapter: hidden lore, declarative
+# interactions with server-owned durations, initial NPC beliefs, terminal
+# outcome definitions, player take/use authorization, and the restricted
+# knowledge/belief/outcome rule vocabulary. Unknown schema-3 features are
+# rejected here, never silently stored as "supported".
+
+
+class PackManifestV3(StrictModel):
+    schema_version: Literal[3]
+    id: StableId
+    name: NonEmptyString
+    version: NonEmptyString
+    description: str = ""
+    author: str = ""
+    genre: str = ""
+    theme: str = ""
+    tags: list[TagString] = Field(default_factory=list, json_schema_extra={"uniqueItems": True})
+
+
+class LoreDef(StrictModel):
+    """One hidden knowledge unit. Lore text is never public pack metadata."""
+
+    id: StableId
+    name: NonEmptyString
+    text: NonEmptyString
+    tags: list[TagString] = Field(default_factory=list, json_schema_extra={"uniqueItems": True})
+
+
+class InteractionDef(StrictModel):
+    """A declarative inspect target with a server-authoritative duration."""
+
+    id: StableId
+    location_id: StableId
+    name: NonEmptyString
+    description: str = ""
+    action: Literal["observe", "inspect"] = "observe"
+    duration_minutes: int = Field(default=1, ge=1, le=60)
+    reveals: list[StableId] = Field(default_factory=list, json_schema_extra={"uniqueItems": True})
+
+
+class InitialBeliefDef(StrictModel):
+    """An NPC's starting belief, persisted at instance creation.
+
+    Its source is initialization, not a perceived event, so the associated
+    GameEvent FK is NULL until a real evidence disclosure corrects it.
+    """
+
+    npc_id: StableId
+    claim_ref: StableId
+    value: FlagValue
+    description: str = ""
+
+
+class OutcomeDef(StrictModel):
+    """A named terminal outcome; rules reference it by reason code."""
+
+    id: StableId
+    status: OutcomeStatus
+    reason_code: NonEmptyString
+    description: str = ""
+
+
+# The frozen engine event vocabulary. Execution stays inside compile_effect's
+# payload checks; this set only bounds the schema 3 Event skeleton.
+FROZEN_EVENT_TYPES = frozenset(
+    {
+        "content_rule_fired",
+        "route_changed",
+        "flag_changed",
+        "npc_travel_started",
+        "npc_arrived",
+        "npc_wait_started",
+        "npc_wait_completed",
+        "npc_travel_failed",
+        "item_acquired",
+        "item_take_failed",
+        "item_used",
+        "item_use_failed",
+        "world_interrupt",
+        "plan_selected",
+        "plan_failed",
+        "plan_achieved",
+        "plan_blocked",
+        "player_move_completed",
+        "player_action_completed",
+        "player_talk_completed",
+        "player_observed",
+        "knowledge_revealed",
+        "belief_corrected",
+        "outcome_set",
+    }
+)
+
+
+class AbilityDefV3(StrictModel):
+    """Static ability description only. No execution or effect semantics exist
+    in this vocabulary; abilities are referenced and displayed, never run."""
+
+    id: StableId
+    name: NonEmptyString
+    description: NonEmptyString
+    tags: list[TagString] = Field(default_factory=list, json_schema_extra={"uniqueItems": True})
+
+
+class EventDefV3(StrictModel):
+    """Named engine event skeleton inside the frozen vocabulary."""
+
+    id: StableId
+    event_type: NonEmptyString
+    name: NonEmptyString
+    description: str = ""
+    visibility: Literal["public", "hidden"] = "public"
+
+    @field_validator("event_type")
+    @classmethod
+    def _require_frozen_event_type(cls, value: str) -> str:
+        if value not in FROZEN_EVENT_TYPES:
+            raise PydanticCustomError(
+                "content_unsupported_feature",
+                f"event_type {value!r} is not in the frozen vocabulary",
+            )
+        return value
+
+
+class ItemDefV3(StrictModel):
+    id: StableId
+    name: NonEmptyString
+    description: str = ""
+    tags: list[TagString] = Field(default_factory=list, json_schema_extra={"uniqueItems": True})
+    enabled: bool = True
+    item_type: NonEmptyString
+    quantity: Literal[1] = 1
+    player_can_take: bool = True
+    player_can_use: bool = False
+
+
+class _OnActionCompletedTriggerDefV3(StrictModel):
+    type: Literal["on_action_completed"]
+    action: Literal["move", "idle", "inspect", "talk", "take", "use"]
+    actor: ActorRef
+    location: StableId | None = None
+
+
+class KnowledgeHasConditionDef(StrictModel):
+    """Subject knowledge gate. ``subject`` is the player in this vocabulary."""
+
+    type: Literal["knowledge_has"]
+    subject: ActorRef
+    lore: StableId
+
+
+class BeliefIsConditionDef(StrictModel):
+    """Read one NPC's structured belief value for a declared claim ref."""
+
+    type: Literal["belief_is"]
+    npc: StableId
+    claim_ref: StableId
+    value: FlagValue
+
+
+class ConditionAllDefV3(StrictModel):
+    all: list["ConditionDefV3"] = Field(min_length=1)
+
+
+class ConditionAnyDefV3(StrictModel):
+    any: list["ConditionDefV3"] = Field(min_length=1)
+
+
+class ConditionNotDefV3(StrictModel):
+    not_: "ConditionDefV3" = Field(alias="not")
+
+
+_ConditionVariantV3 = Union[
+    ConditionAllDefV3,
+    ConditionAnyDefV3,
+    ConditionNotDefV3,
+    FlagEqualsConditionDef,
+    ActorAliveConditionDef,
+    ActorAtLocationConditionDef,
+    RouteOpenConditionDef,
+    ItemOwnerIsConditionDef,
+    ItemHasConditionDef,
+    KnowledgeHasConditionDef,
+    BeliefIsConditionDef,
+]
+
+
+class ConditionDefV3(StrictRootModel[_ConditionVariantV3]):
+    @model_validator(mode="before")
+    @classmethod
+    def _dispatch_variant(cls, value: Any) -> Any:
+        if isinstance(value, ConditionDefV3):
+            return value.root
+        condition_models = (
+            ConditionAllDefV3,
+            ConditionAnyDefV3,
+            ConditionNotDefV3,
+            FlagEqualsConditionDef,
+            ActorAliveConditionDef,
+            ActorAtLocationConditionDef,
+            RouteOpenConditionDef,
+            ItemOwnerIsConditionDef,
+            ItemHasConditionDef,
+            KnowledgeHasConditionDef,
+            BeliefIsConditionDef,
+        )
+        if isinstance(value, condition_models):
+            return value
+        if isinstance(value, dict):
+            # Compound operators use the v3 wrappers so nested children accept
+            # the full v3 vocabulary; the v2 compounds stay untouched.
+            if "all" in value:
+                model = ConditionAllDefV3
+            elif "any" in value:
+                model = ConditionAnyDefV3
+            elif "not" in value:
+                model = ConditionNotDefV3
+            else:
+                model_by_type = {
+                    "flag_equals": FlagEqualsConditionDef,
+                    "actor_alive": ActorAliveConditionDef,
+                    "actor_at_location": ActorAtLocationConditionDef,
+                    "route_open": RouteOpenConditionDef,
+                    "item_owner_is": ItemOwnerIsConditionDef,
+                    "item_has": ItemHasConditionDef,
+                    "knowledge_has": KnowledgeHasConditionDef,
+                    "belief_is": BeliefIsConditionDef,
+                }
+                model = model_by_type.get(value.get("type"))
+                if model is None and "type" in value:
+                    raise PydanticCustomError("content_unsupported_feature", "unsupported condition type")
+            if model is not None:
+                return model.model_validate(value)
+        return value
+
+
+class NpcActionStartEffectDefV3(StrictModel):
+    """Rules 2 NPC action start; item actions execute as ITEM-phase steps."""
+
+    type: Literal["npc_action_start"]
+    actor: StableId
+    action: Literal["move", "wait", "take", "use", "transfer"]
+    target: StableId | None = None
+    ticks: int | None = Field(default=None, ge=1)
+
+
+class KnowledgeRevealEffectDef(StrictModel):
+    """Reveal one declared lore unit to the player as a knowledge fact."""
+
+    type: Literal["knowledge_reveal"]
+    lore: StableId
+    subject: Literal["player"] = "player"
+
+
+class BeliefCorrectEffectDef(StrictModel):
+    """Correct one NPC's belief after the player lawfully disclosed evidence.
+
+    The runtime additionally verifies the evidence lore is in the player's
+    knowledge and the NPC is co-located; a failed verification cancels the
+    whole effect group without partial application.
+    """
+
+    type: Literal["belief_correct"]
+    npc: StableId
+    claim_ref: StableId
+    value: FlagValue
+    evidence: StableId
+
+
+class OutcomeSetEffectDef(StrictModel):
+    """Set the terminal outcome; the first application wins."""
+
+    type: Literal["outcome_set"]
+    status: OutcomeStatus
+    reason: NonEmptyString
+
+
+_TriggerVariantV3 = Annotated[
+    Union[_OnTimeCrossedTriggerDef, _OnActionCompletedTriggerDefV3], Field(discriminator="type")
+]
+
+
+class TriggerDefV3(StrictRootModel[_TriggerVariantV3]):
+    pass
+
+
+_EffectVariantV3 = Annotated[
+    Union[
+        FlagSetEffectDef,
+        RouteSetOpenEffectDef,
+        NpcActionStartEffectDefV3,
+        PlanStartEffectDef,
+        ItemTransferEffectDef,
+        ItemUseEffectDef,
+        InterruptEffectDef,
+        EmitEventEffectDef,
+        EventScheduleEffectDef,
+        KnowledgeRevealEffectDef,
+        BeliefCorrectEffectDef,
+        OutcomeSetEffectDef,
+    ],
+    Field(discriminator="type"),
+]
+
+
+class EffectDefV3(StrictRootModel[_EffectVariantV3]):
+    pass
+
+
+for _v3_condition_model in (ConditionAllDefV3, ConditionAnyDefV3, ConditionNotDefV3):
+    _v3_condition_model.model_rebuild(_types_namespace={"ConditionDefV3": ConditionDefV3})
+
+
+class RuleDefV3(StrictModel):
+    id: StableId
+    name: str = ""
+    description: str = ""
+    tags: list[TagString] = Field(default_factory=list, json_schema_extra={"uniqueItems": True})
+    enabled: bool = True
+    trigger: TriggerDefV3
+    condition: ConditionDefV3 | None = None
+    effects: list[EffectDefV3] = Field(min_length=1)
+    fire_policy: FirePolicyDef
+    priority: int = Field(default=0, ge=0, le=100)
+
+
+class ContentPackV3(StrictModel):
+    """Schema 3 pack: schema 2 sections plus the MVP authoring vocabulary."""
+
+    manifest: PackManifestV3
+    world: WorldDef
+    locations: list[LocationDef]
+    routes: list[RouteDef] = Field(default_factory=list)
+    characters: list[CharacterDef] = Field(default_factory=list)
+    items: list[ItemDefV3] = Field(default_factory=list)
+    initial_state: InitialStateDef
+    rules: list[RuleDefV3] = Field(default_factory=list)
+    schedules: list[ScheduleDef] = Field(default_factory=list)
+    goals: list[GoalDef] = Field(default_factory=list)
+    recipes: list[PlanRecipeDef] = Field(default_factory=list)
+    knowledge_rules: list[KnowledgeRuleDef] = Field(default_factory=list)
+    quests: list[QuestDef] = Field(default_factory=list)
+    plot_beats: list[PlotBeatDef] = Field(default_factory=list)
+    factions: list[FactionDef] = Field(default_factory=list)
+    lore: list[LoreDef] = Field(default_factory=list)
+    interactions: list[InteractionDef] = Field(default_factory=list)
+    initial_beliefs: list[InitialBeliefDef] = Field(default_factory=list)
+    outcomes: list[OutcomeDef] = Field(default_factory=list)
+    abilities: list[AbilityDefV3] = Field(default_factory=list)
+    events: list[EventDefV3] = Field(default_factory=list)

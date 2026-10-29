@@ -264,7 +264,7 @@ class TestGetCurrentLocation:
         _set_session_state(engine, session_id, loc_square)
 
         npc_tmpl_id = _create_npc_template(engine, world_id, "elder", "老者")
-        _create_npc_state(engine, session_id, npc_tmpl_id, loc_square)
+        npc_state_id = _create_npc_state(engine, session_id, npc_tmpl_id, loc_square)
 
         item_tmpl_id = _create_item_template(engine, world_id, "herb", "灵草")
         _create_inventory_item(engine, session_id, item_tmpl_id, "location", loc_square)
@@ -277,9 +277,30 @@ class TestGetCurrentLocation:
         assert data["name"] == "广场"
         assert data["is_current"] is True
         assert len(data["npcs_present"]) == 1
+        assert data["npcs_present"][0]["npc_id"] == npc_tmpl_id
+        assert data["npcs_present"][0]["session_npc_id"] == npc_state_id
         assert data["npcs_present"][0]["name"] == "老者"
         assert len(data["items_present"]) == 1
         assert data["items_present"][0]["name"] == "灵草"
+
+    def test_current_location_does_not_create_npc_state_rows(self, client, engine):
+        token, user_id = _create_user_and_token(client)
+        world_id = _create_world(engine)
+        session_id = _create_session(engine, user_id, world_id)
+        location_id = _create_location(engine, world_id, "square", "广场")
+        _set_session_state(engine, session_id, location_id)
+        _create_npc_template(engine, world_id, "uninstantiated-elder", "未实例化长者")
+
+        response = client.get(
+            f"/player/sessions/{session_id}/locations/current",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["npcs_present"] == []
+        SessionLocal = sessionmaker(bind=engine)
+        with SessionLocal() as db:
+            assert db.query(SessionNPCStateModel).filter_by(session_id=session_id).count() == 0
 
     def test_get_current_location_with_connections(self, client, engine):
         token, user_id = _create_user_and_token(client)
@@ -312,7 +333,7 @@ class TestGetLocationDetail:
         _set_session_state(engine, session_id, loc_square)
 
         npc_tmpl = _create_npc_template(engine, world_id, "guard", "守卫")
-        _create_npc_state(engine, session_id, npc_tmpl, loc_square)
+        npc_state_id = _create_npc_state(engine, session_id, npc_tmpl, loc_square)
 
         headers = {"Authorization": f"Bearer {token}"}
         resp = client.get(f"/player/sessions/{session_id}/locations/{loc_square}", headers=headers)
@@ -323,7 +344,29 @@ class TestGetLocationDetail:
         assert data["description"] == "一个宽阔的广场"
         assert data["is_current"] is True
         assert len(data["npcs_present"]) == 1
+        assert data["npcs_present"][0]["npc_id"] == npc_tmpl
+        assert data["npcs_present"][0]["session_npc_id"] == npc_state_id
         assert data["npcs_present"][0]["name"] == "守卫"
+
+    def test_noncurrent_location_npc_has_no_action_state_id(self, client, engine):
+        token, user_id = _create_user_and_token(client)
+        world_id = _create_world(engine)
+        session_id = _create_session(engine, user_id, world_id)
+        current_id = _create_location(engine, world_id, "current", "当前地点")
+        remote_id = _create_location(engine, world_id, "remote", "远处地点")
+        _set_session_state(engine, session_id, current_id)
+        template_id = _create_npc_template(engine, world_id, "remote-guard", "远处守卫")
+        npc_state_id = _create_npc_state(engine, session_id, template_id, remote_id)
+
+        response = client.get(
+            f"/player/sessions/{session_id}/locations/{remote_id}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+        assert response.status_code == 200
+        assert response.json()["npcs_present"][0]["npc_id"] == template_id
+        assert response.json()["npcs_present"][0]["session_npc_id"] is None
+        assert npc_state_id != response.json()["npcs_present"][0]["npc_id"]
 
     def test_get_location_404_for_unknown_location(self, client, engine):
         token, user_id = _create_user_and_token(client)

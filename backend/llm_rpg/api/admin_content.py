@@ -1026,3 +1026,201 @@ def instantiate_story_package_version(
         session_id=result.session_id,
         baseline_snapshot_id=result.baseline_snapshot_id,
     )
+
+
+# ---------------------------------------------------------------------------
+# Content authoring drafts (MVP authoring loop)
+# ---------------------------------------------------------------------------
+
+
+class ContentDraftCreateRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=200)
+    document: Dict[str, Any] = Field(..., description="Draft document: YAML file name -> parsed body")
+    source_version_id: Optional[str] = Field(None, description="Optional published version this draft forks from")
+
+
+class ContentDraftUpdateRequest(BaseModel):
+    document: Dict[str, Any] = Field(..., description="Full replacement draft document")
+    expected_revision: int = Field(..., description="Optimistic-concurrency revision")
+    title: Optional[str] = Field(None, min_length=1, max_length=200)
+
+
+class ContentDraftValidateRequest(BaseModel):
+    document: Dict[str, Any] = Field(..., description="Document to validate (zero business writes)")
+
+
+class ContentDraftPublishRequest(BaseModel):
+    expected_revision: int = Field(..., description="Optimistic-concurrency revision")
+    version: Optional[str] = Field(None, description="Optional publish version override")
+    story_package_id: Optional[str] = Field(None, description="Optional story package id override")
+
+
+class ContentDraftResponse(BaseModel):
+    id: str
+    title: str
+    document: Dict[str, Any]
+    revision: int
+    author_id: Optional[str] = None
+    source_version_id: Optional[str] = None
+    last_published_version_id: Optional[str] = None
+    created_at: Optional[str] = None
+    updated_at: Optional[str] = None
+
+
+class ContentDraftValidateResponse(BaseModel):
+    is_valid: bool
+    issues: List[Dict[str, Any]] = []
+    package_id: Optional[str] = None
+    pack_version: Optional[str] = None
+    source_hash: Optional[str] = None
+    runtime_hash: Optional[str] = None
+    bundle_schema_version: Optional[int] = None
+    engine_rules_version: Optional[int] = None
+    counts: Dict[str, int] = {}
+
+
+class ContentDraftPublishResponse(BaseModel):
+    draft_id: str
+    revision: int
+    version_id: str
+    world_id: str
+    runtime_hash: str
+    source_hash: str
+    created: bool
+
+
+def _authoring_http_error(error) -> HTTPException:
+    status_code = status.HTTP_409_CONFLICT if error.code in {
+        "DRAFT_REVISION_CONFLICT",
+        "CONTENT_VERSION_CONFLICT",
+    } else status.HTTP_422_UNPROCESSABLE_ENTITY
+    return HTTPException(
+        status_code=status_code,
+        detail={"code": error.code, "message": error.message, "path": error.path},
+    )
+
+
+@router.post("/content-drafts", response_model=ContentDraftResponse, status_code=status.HTTP_201_CREATED)
+def create_content_draft(
+    request: ContentDraftCreateRequest,
+    current_user: UserModel = Depends(require_admin),
+    db: DBSession = Depends(get_db),
+):
+    """Create a database-persisted authoring draft (never a server directory)."""
+    require_admin_role(current_user)
+    from ..core.content_authoring_service import ContentAuthoringError, create_draft
+
+    try:
+        return ContentDraftResponse.model_validate(
+            create_draft(
+                db,
+                title=request.title,
+                document=request.document,
+                author_id=current_user.id,
+                source_version_id=request.source_version_id,
+            )
+        )
+    except ContentAuthoringError as error:
+        raise _authoring_http_error(error)
+
+
+@router.get("/content-drafts", response_model=List[ContentDraftResponse])
+def list_content_drafts(
+    limit: int = Query(50, ge=1, le=200),
+    current_user: UserModel = Depends(require_admin),
+    db: DBSession = Depends(get_db),
+):
+    require_admin_role(current_user)
+    from ..core.content_authoring_service import list_drafts
+
+    return [ContentDraftResponse.model_validate(item) for item in list_drafts(db, limit=limit)]
+
+
+@router.get("/content-drafts/{draft_id}", response_model=ContentDraftResponse)
+def get_content_draft(
+    draft_id: str,
+    current_user: UserModel = Depends(require_admin),
+    db: DBSession = Depends(get_db),
+):
+    require_admin_role(current_user)
+    from ..core.content_authoring_service import get_draft
+
+    draft = get_draft(db, draft_id)
+    if draft is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found")
+    return ContentDraftResponse.model_validate(draft)
+
+
+@router.put("/content-drafts/{draft_id}", response_model=ContentDraftResponse)
+def update_content_draft(
+    draft_id: str,
+    request: ContentDraftUpdateRequest,
+    current_user: UserModel = Depends(require_admin),
+    db: DBSession = Depends(get_db),
+):
+    """Save a new draft revision. A stale expected_revision returns 409 and
+    never overwrites another author's edit."""
+    require_admin_role(current_user)
+    from ..core.content_authoring_service import ContentAuthoringError, update_draft
+
+    try:
+        return ContentDraftResponse.model_validate(
+            update_draft(
+                db,
+                draft_id,
+                document=request.document,
+                expected_revision=request.expected_revision,
+                title=request.title,
+            )
+        )
+    except ContentAuthoringError as error:
+        raise _authoring_http_error(error)
+
+
+@router.post("/content-drafts/{draft_id}/validate", response_model=ContentDraftValidateResponse)
+def validate_content_draft(
+    draft_id: str,
+    current_user: UserModel = Depends(require_admin),
+    db: DBSession = Depends(get_db),
+):
+    """Validate the draft's saved document: strict parse, cross-checks, compile.
+
+    Zero business writes: a validation can never mutate content state.
+    """
+    require_admin_role(current_user)
+    from ..core.content_authoring_service import get_draft, validate_draft
+
+    draft = get_draft(db, draft_id)
+    if draft is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found")
+    diagnostics = validate_draft(draft["document"])
+    return ContentDraftValidateResponse.model_validate(diagnostics.to_dict())
+
+
+@router.post("/content-drafts/{draft_id}/publish", response_model=ContentDraftPublishResponse)
+def publish_content_draft(
+    draft_id: str,
+    request: ContentDraftPublishRequest,
+    current_user: UserModel = Depends(require_admin),
+    db: DBSession = Depends(get_db),
+):
+    """Publish the draft as a new immutable version in one atomic unit of work.
+
+    Identical content republishes idempotently; a same-version content conflict
+    is refused without overwrite (409).
+    """
+    require_admin_role(current_user)
+    from ..core.content_authoring_service import ContentAuthoringError, publish_draft
+
+    try:
+        return ContentDraftPublishResponse.model_validate(
+            publish_draft(
+                db,
+                draft_id,
+                expected_revision=request.expected_revision,
+                version=request.version,
+                story_package_id=request.story_package_id,
+            )
+        )
+    except ContentAuthoringError as error:
+        raise _authoring_http_error(error)

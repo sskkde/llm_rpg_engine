@@ -8,6 +8,7 @@ const customJestConfig = {
   setupFilesAfterEnv: ['<rootDir>/jest.setup.js'],
   testEnvironment: 'jest-environment-jsdom',
   testMatch: ['**/*.test.ts', '**/*.test.tsx'],
+  modulePathIgnorePatterns: ['<rootDir>/.next/'],
   moduleNameMapper: {
     '^next-intl$': '<rootDir>/test-mocks/next-intl.tsx',
     '^next-intl/navigation$': '<rootDir>/test-mocks/next-intl-navigation.tsx',

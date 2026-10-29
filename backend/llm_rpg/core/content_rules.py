@@ -44,6 +44,14 @@ from llm_rpg.core.time_simulation_rules import (
 )
 
 
+_PRIVATE_NPC_PLAN_EVENT_TYPES = frozenset({
+    "plan_selected",
+    "plan_failed",
+    "plan_achieved",
+    "plan_blocked",
+})
+
+
 class ContentPlanReevaluationBudgetError(TimeSimulationStateError):
     """A single advance crossed the bounded 64 plan-boundary evaluations."""
 
@@ -112,6 +120,14 @@ class CompiledContentRules:
             if goal_actor is not None:
                 npc_goals.setdefault(goal_actor, str(goal["id"]))
 
+        # Rules 2: initial NPC beliefs come from the frozen InitialState
+        # definition. Their DB source is initialization (a NULL GameEvent FK),
+        # never a fabricated perception event.
+        npc_beliefs: Dict[str, Dict[str, Any]] = {}
+        for belief in self.data.initial_beliefs:
+            npc_id = str(belief.get("npc_id"))
+            npc_beliefs.setdefault(npc_id, {})[str(belief.get("claim_ref"))] = copy.deepcopy(belief.get("value"))
+
         return WorkingState(
             logical_tick=int(self.data.world.get("start_tick", 0)),
             player_location_code=str(player.get("location_id", "")),
@@ -126,6 +142,9 @@ class CompiledContentRules:
             npc_goals=npc_goals,
             npc_current_plans={},
             route_overrides=overrides,
+            subject_knowledge={"player": set()},
+            npc_beliefs=npc_beliefs,
+            terminal_outcome=None,
         )
 
     def initial_steps(self) -> List[ScheduledStep]:
@@ -177,8 +196,46 @@ class CompiledContentRules:
                 "action_kind": player_action.kind,
                 "action_type": player_action.action_type,
                 "target_location_code": player_action.target_location_code,
+                "target_ref": player_action.target_ref,
             },
         )
+
+    # ------------------------------------------------------------------
+    # Server-authoritative durations (engine rules 2)
+    # ------------------------------------------------------------------
+
+    def player_move_ticks(self, from_location: str, to_location: str) -> Optional[int]:
+        """Movement duration in whole minutes from the version's route table."""
+        route = self.data.routes.get((from_location, to_location))
+        if route is None:
+            return None
+        ticks = route.get("travel_ticks")
+        if isinstance(ticks, bool) or not isinstance(ticks, int) or ticks < 1:
+            return None
+        return ticks
+
+    def player_action_duration_minutes(
+        self, action_type: str, target_ref: Optional[str] = None
+    ) -> Optional[int]:
+        """The frozen server-side duration for one authorized rules 2 action."""
+        if self.data.engine_rules_version < 2:
+            return None
+        if action_type == "talk":
+            return 1
+        if action_type in {"take", "use"}:
+            return 1
+        if action_type == "inspect":
+            if target_ref is not None:
+                interaction = self.data.interactions.get(target_ref)
+                if interaction is None:
+                    return None
+                minutes = interaction.get("duration_minutes")
+                if isinstance(minutes, bool) or not isinstance(minutes, int) or not 1 <= minutes <= 60:
+                    return None
+                return minutes
+            # A plain local observation always costs one minute.
+            return 1
+        return None
 
     def apply_step(
         self,
@@ -368,7 +425,95 @@ class CompiledContentRules:
                     )
                 ]
             )
+        if effect_type == "knowledge_reveal":
+            return self._reveal_knowledge(state, tick, args["lore"])
+        if effect_type == "belief_correct":
+            return self._correct_belief(
+                state,
+                tick,
+                npc=args["npc"],
+                claim_ref=args["claim_ref"],
+                value=args["value"],
+                evidence=args["evidence"],
+                player_action=player_action,
+            )
+        if effect_type == "outcome_set":
+            return self._set_outcome(state, tick, args["status"], args["reason"])
         raise TimeSimulationStateError(f"unsupported compiled effect type {effect_type!r}")
+
+    def _reveal_knowledge(self, state: WorkingState, tick: int, lore_id: Any) -> "_EffectResult":
+        if lore_id not in self.data.lore:
+            raise TimeSimulationStateError(f"knowledge_reveal references unknown lore {lore_id!r}")
+        known = state.subject_knowledge.setdefault("player", set())
+        if lore_id in known:
+            # Re-revealing declared lore is idempotent: one fact, one event.
+            return _EffectResult()
+        known.add(lore_id)
+        payload = {"subject": "player", "lore": lore_id, "tick": tick}
+        return _EffectResult(
+            events=[self._event(state, "knowledge_revealed", payload, force_visible=True)],
+            deltas=[SimulationDeltaDraft(f"knowledge.player.{lore_id}", "set", None, lore_id, "player_visible")],
+        )
+
+    def _correct_belief(
+        self,
+        state: WorkingState,
+        tick: int,
+        *,
+        npc: str,
+        claim_ref: str,
+        value: Any,
+        evidence: str,
+        player_action: PlayerActionSpec,
+    ) -> "_EffectResult":
+        # Speech alone never proves evidence. The typed presentation must be the
+        # currently completing, successfully targeted talk with this exact lore.
+        if (
+            player_action.action_type != "talk"
+            or player_action.target_actor_code != npc
+            or player_action.target_ref != evidence
+            or state.player_action_status != "completed"
+            or player_action.end_tick != tick
+        ):
+            return _EffectResult.failure("evidence_not_presented")
+        known = state.subject_knowledge.get("player", set())
+        if evidence not in known:
+            return _EffectResult.failure("evidence_not_held")
+        if not state.npc_is_alive(npc):
+            return _EffectResult.failure("npc_not_alive")
+        if state.npc_positions.get(npc) != state.player_location_code:
+            return _EffectResult.failure("npc_not_present")
+        npc_beliefs = state.npc_beliefs.setdefault(npc, {})
+        old_value = npc_beliefs.get(claim_ref)
+        npc_beliefs[claim_ref] = copy.deepcopy(value)
+        payload = {
+            "npc": npc,
+            "claim_ref": claim_ref,
+            "value": value,
+            "evidence": evidence,
+            "tick": tick,
+            "location": state.player_location_code,
+        }
+        return _EffectResult(
+            events=[self._event(state, "belief_corrected", payload, force_visible=True)],
+            deltas=[
+                SimulationDeltaDraft(
+                    f"beliefs.{npc}.{claim_ref}", "set", old_value, copy.deepcopy(value), "hidden"
+                )
+            ],
+        )
+
+    def _set_outcome(self, state: WorkingState, tick: int, status: str, reason: str) -> "_EffectResult":
+        if state.terminal_outcome is not None:
+            # The first terminal outcome wins; later attempts are a no-op, not
+            # an error and never an override.
+            return _EffectResult()
+        state.terminal_outcome = {"status": status, "reason": reason, "tick": tick}
+        payload = {"status": status, "reason": reason, "tick": tick}
+        return _EffectResult(
+            events=[self._event(state, "outcome_set", payload, force_visible=True)],
+            deltas=[SimulationDeltaDraft("world.outcome", "set", None, {"status": status, "reason": reason, "tick": tick}, "player_visible")],
+        )
 
     # ------------------------------------------------------------------
     # NPC plan and action primitives
@@ -737,10 +882,32 @@ class CompiledContentRules:
 
     def _take_item_step(self, state: WorkingState, step: ScheduledStep, player_action: PlayerActionSpec) -> StepEffect:
         result = self._transfer_item(state, step, step.payload.get("item"), f"character:{step.actor_code}")
+        if result.applied and self.data.engine_rules_version >= 2:
+            result.derived_steps.extend(
+                self._completion_rule_events(
+                    state,
+                    step.actor_code,
+                    "take",
+                    self._actor_location(state, step.actor_code),
+                    step,
+                    player_action,
+                )
+            )
         return result.as_step_effect()
 
     def _use_item_step(self, state: WorkingState, step: ScheduledStep, player_action: PlayerActionSpec) -> StepEffect:
         result = self._use_item(state, step, step.payload.get("item"), step.actor_code)
+        if result.applied and self.data.engine_rules_version >= 2:
+            result.derived_steps.extend(
+                self._completion_rule_events(
+                    state,
+                    step.actor_code,
+                    "use",
+                    self._actor_location(state, step.actor_code),
+                    step,
+                    player_action,
+                )
+            )
         return result.as_step_effect()
 
     def _transfer_item(self, state: WorkingState, step: ScheduledStep, item_code: Any, destination: Any) -> "_EffectResult":
@@ -803,9 +970,9 @@ class CompiledContentRules:
 
     def _item_failure(self, state: WorkingState, event_type: str, item_code: Any, actor: Any, reason: str) -> "_EffectResult":
         if event_type == "item_take_failed":
-            valid = {"already_taken", "actor_not_at_item", "item_unknown", "actor_not_alive"}
+            valid = {"already_taken", "actor_not_at_item", "item_unknown", "actor_not_alive", "not_allowed"}
         else:
-            valid = {"not_owner", "already_used", "item_unknown", "actor_not_alive"}
+            valid = {"not_owner", "already_used", "item_unknown", "actor_not_alive", "not_allowed"}
         if reason not in valid:
             raise TimeSimulationStateError(f"invalid frozen item failure reason {reason!r}")
         payload = {"item": item_code, "actor": actor, "reason": reason}
@@ -820,6 +987,9 @@ class CompiledContentRules:
         if action_kind != player_action.kind:
             raise TimeSimulationStateError("player completion step does not match the player action")
         if action_kind == PlayerActionKind.IDLE:
+            action_type = player_action.action_type
+            if self.data.engine_rules_version >= 2 and action_type in {"take", "use", "talk", "inspect"}:
+                return self._player_rules_v2_complete(state, step, player_action, action_type)
             state.player_action_status = "completed"
             event = self._event(
                 state,
@@ -848,6 +1018,167 @@ class CompiledContentRules:
         derived = self._completion_rule_events(state, "player", "move", target, step, player_action)
         delta = SimulationDeltaDraft("player.location_id", "set", source, target, "player_visible")
         return StepEffect(status=StepStatus.APPLIED, events=(event,), deltas=(delta,), derived_steps=tuple(derived))
+
+    def _player_rules_v2_complete(
+        self,
+        state: WorkingState,
+        step: ScheduledStep,
+        player_action: PlayerActionSpec,
+        action_type: str,
+    ) -> StepEffect:
+        """Rules 2 completion: take/use/talk/inspect land here, all-or-nothing.
+
+        The action only takes effect at its cancellable completion step; the
+        start of the turn never moves items, grants knowledge, or changes a
+        belief. A blocked completion refuses the action with no partial effect.
+        """
+        state.player_action_status = "completed"
+        events: List[SimulationEventDraft] = [
+            self._event(
+                state,
+                "player_action_completed",
+                {"action_type": action_type, "action_kind": "idle", "tick": step.tick},
+                force_visible=True,
+            )
+        ]
+        if action_type == "take":
+            result = self._take_item_as_player(state, step, player_action.target_ref)
+            if not result.applied:
+                state.player_action_status = "refused"
+                return StepEffect(
+                    status=StepStatus.BLOCKED,
+                    events=tuple(events + result.events),
+                    detail_code=result.detail_code,
+                )
+            events.extend(result.events)
+            derived = self._completion_rule_events(
+                state, "player", "take", state.player_location_code, step, player_action
+            )
+            return StepEffect(status=StepStatus.APPLIED, events=tuple(events), deltas=tuple(result.deltas), derived_steps=tuple(derived))
+        if action_type == "use":
+            result = self._use_item_as_player(state, step, player_action.target_ref)
+            if not result.applied:
+                state.player_action_status = "refused"
+                return StepEffect(
+                    status=StepStatus.BLOCKED,
+                    events=tuple(events + result.events),
+                    detail_code=result.detail_code,
+                )
+            events.extend(result.events)
+            derived = self._completion_rule_events(
+                state, "player", "use", state.player_location_code, step, player_action
+            )
+            return StepEffect(status=StepStatus.APPLIED, events=tuple(events), deltas=tuple(result.deltas), derived_steps=tuple(derived))
+        target = player_action.target_ref
+        if action_type == "talk":
+            target_npc = player_action.target_actor_code
+            if target_npc is not None and not state.npc_is_alive(target_npc):
+                state.player_action_status = "refused"
+                return StepEffect(
+                    status=StepStatus.BLOCKED,
+                    events=tuple(events),
+                    detail_code="npc_not_alive",
+                )
+            if target_npc is not None and state.npc_positions.get(target_npc) != state.player_location_code:
+                state.player_action_status = "refused"
+                return StepEffect(
+                    status=StepStatus.BLOCKED,
+                    events=tuple(events),
+                    detail_code="npc_not_present",
+                )
+            if target is not None:
+                known = state.subject_knowledge.get("player", set())
+                if target_npc is None:
+                    detail_code = "talk_target_missing"
+                elif not isinstance(target, str) or target not in known:
+                    detail_code = "evidence_not_held"
+                else:
+                    detail_code = None
+                if detail_code is not None:
+                    state.player_action_status = "refused"
+                    return StepEffect(
+                        status=StepStatus.BLOCKED,
+                        events=tuple(events),
+                        detail_code=detail_code,
+                    )
+                events.append(self._event(
+                    state,
+                    "evidence_presented",
+                    {
+                        "npc": target_npc,
+                        "lore": target,
+                        "tick": step.tick,
+                        "location": state.player_location_code,
+                    },
+                    force_visible=True,
+                ))
+            payload = {
+                "target_npc": target_npc,
+                "tick": step.tick,
+                # The player is not in npc_positions, so cognition cannot infer
+                # this event's location from the actor; persist it at occurrence.
+                "location": state.player_location_code,
+            }
+            events.append(self._event(state, "player_talk_completed", payload, force_visible=True))
+            derived = self._completion_rule_events(
+                state, "player", "talk", state.player_location_code, step, player_action
+            )
+            return StepEffect(status=StepStatus.APPLIED, events=tuple(events), derived_steps=tuple(derived))
+        # inspect: a targeted interaction or a plain local observation. A
+        # targeted interaction applies its own declared lore reveals here, at
+        # the cancellable completion step; a plain observation reveals nothing.
+        payload = {
+            "interaction": target,
+            "tick": step.tick,
+            "location": state.player_location_code,
+        }
+        events.append(self._event(state, "player_observed", payload, force_visible=True))
+        deltas: List[SimulationDeltaDraft] = []
+        interaction = self.data.interactions.get(target) if target is not None else None
+        if interaction is not None:
+            known = state.subject_knowledge.setdefault("player", set())
+            for lore_id in interaction.get("reveals", ()):
+                if lore_id not in self.data.lore:
+                    raise TimeSimulationStateError(
+                        f"interaction {target!r} reveals unknown lore {lore_id!r}"
+                    )
+                if lore_id in known:
+                    continue
+                known.add(lore_id)
+                events.append(self._event(
+                    state,
+                    "knowledge_revealed",
+                    {
+                        "subject": "player",
+                        "lore": lore_id,
+                        "tick": step.tick,
+                        "location": state.player_location_code,
+                    },
+                    force_visible=True,
+                ))
+                deltas.append(SimulationDeltaDraft(
+                    f"knowledge.player.{lore_id}", "set", None, lore_id, "player_visible"
+                ))
+        derived = self._completion_rule_events(
+            state, "player", "inspect", state.player_location_code, step, player_action
+        )
+        return StepEffect(status=StepStatus.APPLIED, events=tuple(events), deltas=tuple(deltas), derived_steps=tuple(derived))
+
+    def _take_item_as_player(self, state: WorkingState, step: ScheduledStep, item_code: Any) -> "_EffectResult":
+        definition = self.data.items.get(item_code) if isinstance(item_code, str) else None
+        if definition is None:
+            return self._item_failure(state, "item_take_failed", item_code, "player", "item_unknown")
+        if definition.get("player_can_take", True) is not True:
+            return self._item_failure(state, "item_take_failed", item_code, "player", "not_allowed")
+        return self._transfer_item(state, step, item_code, "player")
+
+    def _use_item_as_player(self, state: WorkingState, step: ScheduledStep, item_code: Any) -> "_EffectResult":
+        definition = self.data.items.get(item_code) if isinstance(item_code, str) else None
+        if definition is None:
+            return self._item_failure(state, "item_use_failed", item_code, "player", "item_unknown")
+        if definition.get("player_can_use", False) is not True:
+            return self._item_failure(state, "item_use_failed", item_code, "player", "not_allowed")
+        return self._use_item(state, step, item_code, "player")
 
     # ------------------------------------------------------------------
     # Action-completion rules, event perspective, and state accessors
@@ -893,6 +1224,8 @@ class CompiledContentRules:
         force_visible: bool = False,
     ) -> SimulationEventDraft:
         body = copy.deepcopy(dict(payload))
+        if actor is None:
+            actor = body.get("npc_id") or body.get("actor")
         if event_type == "route_changed":
             location = body.get("from")
         elif event_type == "npc_travel_started":
@@ -901,17 +1234,40 @@ class CompiledContentRules:
             location = body.get("to")
         elif event_type in {"item_acquired", "item_take_failed", "item_used", "item_use_failed"} and actor:
             location = self._actor_location(state, actor)
-        if actor is None:
-            actor = body.get("npc_id") or body.get("actor")
         visible = force_visible or (location is not None and state.player_alive and state.player_location_code == location)
         if event_type == "world_interrupt":
             visible = True
+        if event_type in _PRIVATE_NPC_PLAN_EVENT_TYPES:
+            # Plan selection/lifecycle is internal state even when its actor is
+            # standing beside the player. Keep the complete audit private.
+            visible = False
+
+        # Preserve the original public shape before attaching event-time location
+        # metadata to the private payload. Cognition must not infer player/NPC
+        # actor locations from the end-of-advance state.
+        public_body = copy.deepcopy(body)
+        if location is not None:
+            body.setdefault("location", location)
         cognitions = self._cognition_drafts(state, event_type, body, actor, location)
+
+        public_payload = public_body if visible else None
+        private_payload = body if (not visible or location is not None) else None
+        if event_type == "npc_travel_started":
+            # Starting a move can be observed, but its destination and arrival
+            # tick are still future plan data. This visible event has an explicit
+            # zero-field payload allowlist; the complete route/ETA is
+            # retained only in the private audit for the actor's cognition.
+            public_payload = {} if visible else None
+            private_payload = body
+        elif event_type in _PRIVATE_NPC_PLAN_EVENT_TYPES:
+            public_payload = None
+            private_payload = body
+
         return SimulationEventDraft(
             event_type=event_type,
             visibility_scope="player_visible" if visible else "hidden",
-            public_payload=body if visible else None,
-            private_payload=None if visible else body,
+            public_payload=public_payload,
+            private_payload=private_payload,
             cognition=tuple(cognitions),
         )
 
@@ -929,6 +1285,10 @@ class CompiledContentRules:
                 continue
             observers: List[str] = []
             scope = rule.get("observers")
+            if event_type in _PRIVATE_NPC_PLAN_EVENT_TYPES and scope != "actor":
+                # A plan event may create private memory only for its own actor;
+                # co-located NPCs must not inherit the actor's future target.
+                continue
             if scope == "actor" and actor in state.npc_alive and state.npc_is_alive(actor):
                 observers = [actor]
             elif scope == "at_location" and location is not None:
@@ -938,9 +1298,14 @@ class CompiledContentRules:
                 ]
             elif scope == "all_alive":
                 observers = [code for code in sorted(state.npc_alive) if state.npc_is_alive(code)]
+            target = payload.get("target", payload.get("to", ""))
+            if event_type == "npc_travel_started" and scope != "actor":
+                # Other observers may remember an observed departure, not its
+                # unannounced destination or ETA.
+                target = ""
             values = {
                 "actor": actor or "",
-                "target": str(payload.get("target", payload.get("to", ""))),
+                "target": str(target),
                 "item": str(payload.get("item", "")),
                 "location": str(location or payload.get("location", "")),
             }

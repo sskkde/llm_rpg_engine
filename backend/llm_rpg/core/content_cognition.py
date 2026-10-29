@@ -66,6 +66,12 @@ class PlayerKnowledgeEntry:
 _ALLOWED_PLACEHOLDERS = frozenset({"actor", "target", "item", "location"})
 _ALLOWED_MEMORY_KINDS = frozenset({"action", "observation"})
 _ALLOWED_VISIBILITIES = frozenset({"npc_private", "npc_shared"})
+_PRIVATE_NPC_PLAN_EVENT_TYPES = frozenset({
+    "plan_selected",
+    "plan_failed",
+    "plan_achieved",
+    "plan_blocked",
+})
 
 
 def _value(obj: Any, name: str, default: Any = None) -> Any:
@@ -110,6 +116,10 @@ def resolve_observers(
         if event_type not in source_types:
             continue
         scope = rule.get("observers")
+        if event_type in _PRIVATE_NPC_PLAN_EVENT_TYPES and scope != "actor":
+            # Plan state is actor-private regardless of co-location or a broad
+            # authored observer scope.
+            continue
         if scope == "actor":
             if (
                 isinstance(actor_ref, str)
@@ -309,6 +319,12 @@ def build_cognition_plan(
             )
 
         payload = _event_payload(event)
+        private_payload_value = _value(event, "private_payload")
+        private_payload = (
+            dict(private_payload_value)
+            if isinstance(private_payload_value, Mapping)
+            else {}
+        )
         actor_ref = _event_actor(event, payload)
         raw_snapshot = tick_positions.get(tick)
         snapshot_alive: Optional[Mapping[str, Any]] = None
@@ -326,7 +342,16 @@ def build_cognition_plan(
                 positions_at_tick = raw_snapshot
         else:
             positions_at_tick = {}
-        location_ref = _event_location(event_type, payload, actor_ref, positions_at_tick)
+        location_payload = payload
+        if isinstance(private_payload.get("location"), str):
+            # Some public event payloads intentionally omit spatial context. Use
+            # the persisted event-time location only for observer resolution.
+            location_payload = {**location_payload, "location": private_payload["location"]}
+        if event_type == "npc_travel_started" and isinstance(private_payload.get("from"), str):
+            # The origin is an observable event location; the private payload's
+            # destination and ETA are never used for a non-actor cognition fact.
+            location_payload = {**location_payload, "from": private_payload["from"]}
+        location_ref = _event_location(event_type, location_payload, actor_ref, positions_at_tick)
         event_cognition = cognition_by_event_seq.get(event_seq, ())
         # Keep the validated causal specs associated with their event. The rule
         # plan below is authored from frozen config and event-time positions rather
@@ -357,6 +382,10 @@ def build_cognition_plan(
                     f"knowledge rule {rule_id!r} has unsupported visibility {visibility!r}",
                 )
             scope = rule.get("observers")
+            if event_type in _PRIVATE_NPC_PLAN_EVENT_TYPES and scope != "actor":
+                # Recompute the private plan fact only for its owner, even when
+                # an authored rule asks for all co-located or living NPCs.
+                continue
             if scope == "at_location" and tick not in tick_positions:
                 raise ContentCognitionError(
                     "CONTENT_COGNITION_EVENT_SNAPSHOT_MISSING",
@@ -368,10 +397,21 @@ def build_cognition_plan(
                     f"event {event_type!r} has no event-time location",
                 )
 
+            cognition_payload = payload
+            if event_type == "npc_travel_started" and scope != "actor":
+                cognition_payload = {
+                    key: payload[key] for key in ("npc_id", "from") if key in payload
+                }
+            elif (
+                scope == "actor"
+                and event_type in (_PRIVATE_NPC_PLAN_EVENT_TYPES | {"npc_travel_started"})
+                and private_payload
+            ):
+                cognition_payload = private_payload
             values = {
                 "actor": actor_ref or "",
-                "target": str(payload.get("target", payload.get("to", ""))),
-                "item": str(payload.get("item", "")),
+                "target": str(cognition_payload.get("target", cognition_payload.get("to", ""))),
+                "item": str(cognition_payload.get("item", "")),
                 "location": location_ref or "",
             }
             rendered = _render_template(rule.get("template", ""), values, rule_id)

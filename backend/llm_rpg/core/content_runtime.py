@@ -10,6 +10,7 @@ from __future__ import annotations
 import copy
 import json
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, Mapping
 
 from sqlalchemy.orm import Session
@@ -18,9 +19,11 @@ from ..content.compiler import compute_runtime_hash
 from ..content.runtime_models import CurrentPlanState, ItemInstanceState, PlanStatus
 from ..models.content_v2 import CONTENT_NAMESPACE, CONTENT_PROFILE_ID
 from ..storage.models import (
+    GameEventModel,
     ItemTemplateModel,
     LocationModel,
     NPCTemplateModel,
+    NPCBeliefModel,
     PlaythroughInstanceModel,
     ScheduledEventModel,
     SessionInventoryItemModel,
@@ -43,6 +46,10 @@ from .turn_unit_of_work import is_managed
 
 
 CONTENT_RUN_STATE_SCHEMA_VERSION = 1
+# Engine rules 2 sessions persist the cognition overlay keys alongside the
+# frozen §7.3 keys. Schema 1 bodies stay byte-identical to the legacy format.
+CONTENT_RUN_STATE_SCHEMA_VERSION_V2 = 2
+_OUTCOME_STATUSES = {"succeeded", "failed"}
 
 
 class ContentRuntimeError(Exception):
@@ -76,6 +83,10 @@ class ContentRunState:
     flags: Mapping[str, Any]
     route_overrides: Mapping[str, bool]
     pending_steps: tuple[str, ...]
+    # Rules 2 cognition overlay. NPC beliefs are NOT stored here: the
+    # NPCBeliefModel table is their only persistent source.
+    subject_knowledge: Mapping[str, Any] = MappingProxyType({})
+    outcome: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -116,11 +127,40 @@ def _mapping(value: Any, label: str) -> dict[str, Any]:
     return result
 
 
+def _run_state_schema_version(engine_rules_version: int) -> int:
+    return CONTENT_RUN_STATE_SCHEMA_VERSION_V2 if engine_rules_version >= 2 else CONTENT_RUN_STATE_SCHEMA_VERSION
+
+
+def _validate_subject_knowledge(value: Any) -> dict[str, list[str]]:
+    body = _mapping(value, "subject_knowledge")
+    result: dict[str, list[str]] = {}
+    for subject, lore_ids in body.items():
+        if not isinstance(lore_ids, list) or any(not isinstance(lore_id, str) or not lore_id for lore_id in lore_ids):
+            raise _fail("CONTENT_RUN_STATE_CORRUPT", f"subject_knowledge.{subject} must be a list of lore ids")
+        if len(set(lore_ids)) != len(lore_ids):
+            raise _fail("CONTENT_RUN_STATE_CORRUPT", f"subject_knowledge.{subject} contains duplicate lore ids")
+        result[subject] = list(lore_ids)
+    return result
+
+
+def _validate_outcome(value: Any) -> dict[str, Any] | None:
+    if value is None:
+        return None
+    body = _mapping(value, "outcome")
+    expected = {"status", "reason", "tick"}
+    if set(body) != expected:
+        raise _fail("CONTENT_RUN_STATE_CORRUPT", f"outcome must have exactly {sorted(expected)}")
+    if body["status"] not in _OUTCOME_STATUSES or not isinstance(body["reason"], str) or not body["reason"]:
+        raise _fail("CONTENT_RUN_STATE_CORRUPT", "outcome status/reason is invalid")
+    _strict_int(body["tick"], "outcome.tick")
+    return {"status": body["status"], "reason": body["reason"], "tick": body["tick"]}
+
+
 def _validate_run_state_fields(state: ContentRunState) -> dict[str, Any]:
     if (
         isinstance(state.schema_version, bool)
         or not isinstance(state.schema_version, int)
-        or state.schema_version != CONTENT_RUN_STATE_SCHEMA_VERSION
+        or state.schema_version not in (CONTENT_RUN_STATE_SCHEMA_VERSION, CONTENT_RUN_STATE_SCHEMA_VERSION_V2)
     ):
         raise _fail("CONTENT_RUN_STATE_CORRUPT", "unsupported content run-state schema_version")
     if state.profile_id != CONTENT_PROFILE_ID:
@@ -130,6 +170,12 @@ def _validate_run_state_fields(state: ContentRunState) -> dict[str, Any]:
     engine_version = _strict_int(state.engine_rules_version, "engine_rules_version", minimum=1)
     logical_tick = _strict_int(state.logical_tick, "logical_tick")
     next_event_seq = _strict_int(state.next_event_seq, "next_event_seq")
+    expected_schema_version = _run_state_schema_version(engine_version)
+    if state.schema_version != expected_schema_version:
+        raise _fail(
+            "CONTENT_RUN_STATE_CORRUPT",
+            f"run-state schema_version {state.schema_version} does not match engine rules version {engine_version}",
+        )
 
     rules_fired = _mapping(state.rules_fired, "rules_fired")
     if any(not isinstance(key, str) or not isinstance(value, str) for key, value in rules_fired.items()):
@@ -142,8 +188,8 @@ def _validate_run_state_fields(state: ContentRunState) -> dict[str, Any]:
     if any(not isinstance(key, str) or not key for key in pending_steps):
         raise _fail("CONTENT_RUN_STATE_CORRUPT", "pending_steps must contain non-empty strings")
 
-    body = {
-        "schema_version": CONTENT_RUN_STATE_SCHEMA_VERSION,
+    body: dict[str, Any] = {
+        "schema_version": expected_schema_version,
         "profile_id": CONTENT_PROFILE_ID,
         "binding_hash": state.binding_hash,
         "engine_rules_version": engine_version,
@@ -154,11 +200,14 @@ def _validate_run_state_fields(state: ContentRunState) -> dict[str, Any]:
         "route_overrides": route_overrides,
         "pending_steps": list(pending_steps),
     }
+    if expected_schema_version >= 2:
+        body["subject_knowledge"] = _validate_subject_knowledge(state.subject_knowledge)
+        body["outcome"] = _validate_outcome(state.outcome)
     return _json_copy(body, "content run state")
 
 
 def encode_content_run_state(state: ContentRunState) -> dict:
-    """Encode exactly the frozen §7.3 run-state keys."""
+    """Encode exactly the frozen run-state keys for the state's rules version."""
     if not isinstance(state, ContentRunState):
         raise _fail("CONTENT_RUN_STATE_CORRUPT", "state must be ContentRunState")
     return _validate_run_state_fields(state)
@@ -166,7 +215,7 @@ def encode_content_run_state(state: ContentRunState) -> dict:
 
 def decode_content_run_state(raw: Any, *, expected_binding_hash: str) -> ContentRunState:
     """Strictly decode a namespaced content_v1 run-state body."""
-    expected = {
+    legacy_keys = {
         "schema_version",
         "profile_id",
         "binding_hash",
@@ -178,21 +227,23 @@ def decode_content_run_state(raw: Any, *, expected_binding_hash: str) -> Content
         "route_overrides",
         "pending_steps",
     }
+    v2_keys = legacy_keys | {"subject_knowledge", "outcome"}
     if not isinstance(raw, Mapping):
         raise _fail("CONTENT_RUN_STATE_CORRUPT", "content run state is not an object")
     body = dict(raw)
-    missing = expected - set(body)
-    unknown = set(body) - expected
+    missing = legacy_keys - set(body)
     if missing:
         raise _fail("CONTENT_RUN_STATE_CORRUPT", f"content run state is missing keys: {sorted(missing)}")
-    if unknown:
-        raise _fail("CONTENT_RUN_STATE_CORRUPT", f"content run state has unknown keys: {sorted(unknown)}")
     if (
         isinstance(body["schema_version"], bool)
         or not isinstance(body["schema_version"], int)
-        or body["schema_version"] != CONTENT_RUN_STATE_SCHEMA_VERSION
+        or body["schema_version"] not in (CONTENT_RUN_STATE_SCHEMA_VERSION, CONTENT_RUN_STATE_SCHEMA_VERSION_V2)
     ):
         raise _fail("CONTENT_RUN_STATE_CORRUPT", "unsupported content run-state schema_version")
+    expected_keys = legacy_keys if body["schema_version"] == CONTENT_RUN_STATE_SCHEMA_VERSION else v2_keys
+    unknown = set(body) - expected_keys
+    if unknown:
+        raise _fail("CONTENT_RUN_STATE_CORRUPT", f"content run state has unknown keys: {sorted(unknown)}")
     if body["profile_id"] != CONTENT_PROFILE_ID:
         raise _fail("CONTENT_RUN_STATE_CORRUPT", "foreign content run-state profile_id")
     if not isinstance(body["binding_hash"], str):
@@ -200,6 +251,11 @@ def decode_content_run_state(raw: Any, *, expected_binding_hash: str) -> Content
     if body["binding_hash"] != expected_binding_hash:
         raise _fail("CONTENT_HASH_MISMATCH", "content run-state binding_hash differs from the published runtime hash")
     engine_version = _strict_int(body["engine_rules_version"], "engine_rules_version", minimum=1)
+    if _run_state_schema_version(engine_version) != body["schema_version"]:
+        raise _fail(
+            "CONTENT_RUN_STATE_CORRUPT",
+            "run-state schema_version does not match its engine_rules_version",
+        )
     logical_tick = _strict_int(body["logical_tick"], "logical_tick")
     next_event_seq = _strict_int(body["next_event_seq"], "next_event_seq")
     rules_fired = _mapping(body["rules_fired"], "rules_fired")
@@ -216,8 +272,13 @@ def decode_content_run_state(raw: Any, *, expected_binding_hash: str) -> Content
         raise _fail("CONTENT_RUN_STATE_CORRUPT", "pending_steps contains duplicate step keys")
     # Validate that all arbitrary JSON subtrees are safe to hand to the kernel.
     _json_copy(flags, "flags")
+    subject_knowledge: Mapping[str, Any] = MappingProxyType({})
+    outcome: Mapping[str, Any] | None = None
+    if body["schema_version"] >= 2:
+        subject_knowledge = MappingProxyType(_validate_subject_knowledge(body["subject_knowledge"]))
+        outcome = _validate_outcome(body["outcome"])
     return ContentRunState(
-        schema_version=CONTENT_RUN_STATE_SCHEMA_VERSION,
+        schema_version=body["schema_version"],
         profile_id=CONTENT_PROFILE_ID,
         binding_hash=expected_binding_hash,
         engine_rules_version=engine_version,
@@ -227,6 +288,8 @@ def decode_content_run_state(raw: Any, *, expected_binding_hash: str) -> Content
         flags=copy.deepcopy(flags),
         route_overrides=dict(route_overrides),
         pending_steps=tuple(pending),
+        subject_knowledge=copy.deepcopy(dict(subject_knowledge)),
+        outcome=copy.deepcopy(dict(outcome)) if outcome is not None else None,
     )
 
 
@@ -608,6 +671,60 @@ def _restore_one_shot(rules: Any, run_state: ContentRunState) -> tuple[dict[str,
     return one_shot, consumed
 
 
+def _restore_content_beliefs(
+    db: Session,
+    *,
+    session_id: str,
+    state: Any,
+    rules: Any,
+    npc_templates: Mapping[str, NPCTemplateModel],
+) -> None:
+    """Copy the NPCBeliefModel source of truth into the kernel's read-only view.
+
+    Legacy rows (``content_claim_ref`` NULL) are skipped without backfill,
+    certification, or cleanup. Rules 2 sessions must persist one row per
+    declared claim: initial beliefs are written in the instance-creation
+    transaction and corrections upsert the same row with a real GameEvent FK.
+    """
+    if rules.data.engine_rules_version < 2:
+        return
+    template_code_by_id = {template.id: code for code, template in npc_templates.items()}
+    declared_claims: dict[str, dict[str, Any]] = {}
+    for belief in rules.data.initial_beliefs:
+        npc_id = str(belief.get("npc_id"))
+        declared_claims.setdefault(npc_id, {})[str(belief.get("claim_ref"))] = belief.get("value")
+
+    rows = db.query(NPCBeliefModel).filter(NPCBeliefModel.session_id == session_id).all()
+    restored: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        if not row.content_claim_ref:
+            # A legacy free-text belief row; never certified for rules 2.
+            continue
+        npc_code = template_code_by_id.get(row.npc_id)
+        if npc_code is None or row.npc_id not in template_code_by_id:
+            raise _fail("CONTENT_RUN_STATE_CORRUPT", f"structured belief row references unknown npc {row.npc_id!r}")
+        declared = declared_claims.get(npc_code, {})
+        if row.content_claim_ref not in declared:
+            raise _fail(
+                "CONTENT_RUN_STATE_CORRUPT",
+                f"structured belief row references undeclared claim {row.content_claim_ref!r} for {npc_code!r}",
+            )
+        restored.setdefault(npc_code, {})[row.content_claim_ref] = copy.deepcopy(row.content_value_json)
+
+    missing = {
+        (npc_id, claim_ref)
+        for npc_id, claims in declared_claims.items()
+        for claim_ref in claims
+        if claim_ref not in restored.get(npc_id, {})
+    }
+    if missing:
+        raise _fail(
+            "CONTENT_RUN_STATE_CORRUPT",
+            f"structured belief rows are missing for declared claims: {sorted(missing)}",
+        )
+    state.npc_beliefs = restored
+
+
 def _scheduled_content_rows(db: Session, session_id: str) -> list[ScheduledEventModel]:
     return db.query(ScheduledEventModel).filter(ScheduledEventModel.session_id == session_id).all()
 
@@ -620,18 +737,29 @@ def load_content_runtime_context(db: Session, *, session_id: str) -> ContentRunt
     except ContentPublishError as exc:
         raise _fail(exc.code, exc.message) from exc
     try:
-        recomputed_hash = compute_runtime_hash(bundle)
+        recomputed_hash = compute_runtime_hash(
+            bundle,
+            bundle_schema_version=binding.bundle_schema_version,
+            engine_rules_version=binding.engine_rules_version,
+        )
     except (TypeError, ValueError) as exc:
         raise _fail("CONTENT_HASH_MISMATCH", f"published runtime bundle cannot be hashed: {exc}") from exc
     if runtime_hash != binding.runtime_hash or recomputed_hash != runtime_hash:
         raise _fail("CONTENT_HASH_MISMATCH", "published runtime bundle hash differs from its binding")
-    if binding.bundle_schema_version != 1 or binding.engine_rules_version != 1:
+    supported_pairs = {(1, 1), (2, 2)}
+    if (binding.bundle_schema_version, binding.engine_rules_version) not in supported_pairs:
         raise _fail("CONTENT_SCHEMA_UNSUPPORTED", "content bundle or engine rules schema is unsupported")
 
     from ..content.runtime_models import build_compiled_rules
 
     try:
-        rules = CompiledContentRules(build_compiled_rules(bundle, binding_hash=runtime_hash))
+        rules = CompiledContentRules(
+            build_compiled_rules(
+                bundle,
+                binding_hash=runtime_hash,
+                engine_rules_version=binding.engine_rules_version,
+            )
+        )
     except Exception as exc:
         code = getattr(exc, "code", "CONTENT_SCHEMA_UNSUPPORTED")
         raise _fail(code, f"published content rules could not be compiled: {exc}") from exc
@@ -648,8 +776,12 @@ def load_content_runtime_context(db: Session, *, session_id: str) -> ContentRunt
         state = rules.initial_state()
         pending_steps = tuple(rules.initial_steps())
         consumed_step_keys = frozenset()
+        if binding.engine_rules_version >= 2:
+            _restore_content_beliefs(
+                db, session_id=session_id, state=state, rules=rules, npc_templates=npc_templates
+            )
         run_state = ContentRunState(
-            schema_version=CONTENT_RUN_STATE_SCHEMA_VERSION,
+            schema_version=_run_state_schema_version(binding.engine_rules_version),
             profile_id=CONTENT_PROFILE_ID,
             binding_hash=runtime_hash,
             engine_rules_version=binding.engine_rules_version,
@@ -659,6 +791,11 @@ def load_content_runtime_context(db: Session, *, session_id: str) -> ContentRunt
             flags=copy.deepcopy(dict(state.flags)),
             route_overrides=dict(state.route_overrides),
             pending_steps=tuple(step.step_key for step in pending_steps),
+            subject_knowledge={
+                subject: sorted(lore_ids)
+                for subject, lore_ids in (state.subject_knowledge or {}).items()
+            },
+            outcome=None,
         )
         return ContentRuntimeContext(
             binding=binding,
@@ -746,6 +883,14 @@ def load_content_runtime_context(db: Session, *, session_id: str) -> ContentRunt
     route_overrides.update(run_state.route_overrides)
     state.route_overrides = route_overrides
     state.one_shot, rule_consumed_keys = _restore_one_shot(rules, run_state)
+    if binding.engine_rules_version >= 2:
+        _restore_content_beliefs(
+            db, session_id=session_id, state=state, rules=rules, npc_templates=npc_templates
+        )
+    state.subject_knowledge = {
+        subject: set(lore_ids) for subject, lore_ids in (run_state.subject_knowledge or {}).items()
+    }
+    state.terminal_outcome = copy.deepcopy(dict(run_state.outcome)) if run_state.outcome else None
 
     pending_steps: list[ScheduledStep] = []
     consumed_keys = set(rule_consumed_keys)
@@ -978,6 +1123,175 @@ def _persist_scheduled_steps(db: Session, *, session_id: str, result: Any) -> No
         rows_by_key[step.step_key] = row
 
 
+def _knowledge_disclosure_event(
+    db: Session, *, session_id: str, lore_id: str
+) -> GameEventModel | None:
+    """Resolve the durable original player-knowledge disclosure for one lore id."""
+    matches: list[tuple[int, int, GameEventModel]] = []
+    rows = db.query(GameEventModel).filter(
+        GameEventModel.session_id == session_id,
+        GameEventModel.event_type == "knowledge_revealed",
+    ).all()
+    for row in rows:
+        payload = row.public_payload_json or row.private_payload_json or {}
+        if not isinstance(payload, Mapping):
+            continue
+        if payload.get("subject") != "player" or payload.get("lore") != lore_id:
+            continue
+        result = row.result_json if isinstance(row.result_json, Mapping) else {}
+        meta = result.get("engine_meta") if isinstance(result, Mapping) else None
+        sequence = meta.get("sequence") if isinstance(meta, Mapping) else None
+        if isinstance(sequence, bool) or not isinstance(sequence, int):
+            continue
+        matches.append((int(row.turn_no), sequence, row))
+    if not matches:
+        return None
+    return min(matches, key=lambda item: (item[0], item[1]))[2]
+
+
+def _persist_content_beliefs(
+    db: Session,
+    *,
+    session_id: str,
+    rules: Any,
+    advance_result: Any,
+) -> None:
+    """Upsert the structured beliefs a rules 2 advance corrected.
+
+    Every correction must be preceded by a typed, player-actor
+    ``evidence_presented`` event for that NPC and lore id and trace to the
+    persisted ``knowledge_revealed`` event that first disclosed the lore to the
+    player. The belief row's source FK references that original disclosure event;
+    the correction event stores links to both durable events.
+    """
+    corrections: dict[tuple[str, str], tuple[Any, int, str]] = {}
+    evidence_presentations: dict[tuple[str, str], int] = {}
+    for event in getattr(advance_result, "events", ()) or ():
+        event_type = getattr(event, "event_type", None)
+        payload = getattr(event, "public_payload", None) or getattr(event, "private_payload", None) or {}
+        if event_type == "evidence_presented":
+            # Content rules may emit arbitrary world events too; only the actual
+            # player talk-completion fact is a durable correction source.
+            if getattr(event, "actor_code", None) != "player":
+                continue
+            npc = payload.get("npc")
+            lore_id = payload.get("lore")
+            if not isinstance(npc, str) or not isinstance(lore_id, str):
+                raise _fail("CONTENT_RUN_STATE_CORRUPT", "evidence_presented event payload is invalid")
+            event_seq = _strict_int(getattr(event, "seq", None), "evidence_presented event seq")
+            evidence_presentations[(npc, lore_id)] = event_seq
+            continue
+        if event_type != "belief_corrected":
+            continue
+        npc = payload.get("npc")
+        claim_ref = payload.get("claim_ref")
+        evidence = payload.get("evidence")
+        if not all(isinstance(value, str) and value for value in (npc, claim_ref, evidence)):
+            raise _fail("CONTENT_RUN_STATE_CORRUPT", "belief_corrected event payload is invalid")
+        event_seq = _strict_int(getattr(event, "seq", None), "belief_corrected event seq")
+        corrections[(npc, claim_ref)] = (payload.get("value"), event_seq, evidence)
+    if not corrections:
+        return
+    event_ids = getattr(advance_result, "event_ids", None) or db.info.get("content_event_ids", {})
+    npc_rows = db.query(NPCTemplateModel).filter(
+        NPCTemplateModel.world_id == _world_id_for_session(db, session_id)
+    ).all()
+    template_ids_by_code = {row.code: row.id for row in npc_rows}
+    for (npc_code, claim_ref), (value, correction_seq, evidence) in sorted(corrections.items()):
+        template_id = template_ids_by_code.get(npc_code)
+        if template_id is None:
+            raise _fail("CONTENT_RUN_STATE_CORRUPT", f"belief correction references unknown npc {npc_code!r}")
+        disclosure_seq = evidence_presentations.get((npc_code, evidence))
+        if disclosure_seq is None or disclosure_seq >= correction_seq:
+            raise _fail(
+                "CONTENT_RUN_STATE_CORRUPT",
+                f"belief correction for {npc_code}.{claim_ref} has no preceding targeted evidence presentation",
+            )
+        presentation_event_id = event_ids.get(disclosure_seq)
+        if not isinstance(presentation_event_id, str) or not presentation_event_id:
+            raise _fail(
+                "CONTENT_RUN_STATE_CORRUPT",
+                f"evidence presentation for {npc_code}.{evidence} has no durable event id",
+            )
+        presentation_event = db.get(GameEventModel, presentation_event_id)
+        presentation_payload = (
+            presentation_event.public_payload_json or presentation_event.private_payload_json or {}
+        ) if presentation_event is not None else {}
+        if (
+            presentation_event is None
+            or presentation_event.event_type != "evidence_presented"
+            or presentation_event.actor_id != "player"
+            or not isinstance(presentation_payload, Mapping)
+            or presentation_payload.get("npc") != npc_code
+            or presentation_payload.get("lore") != evidence
+        ):
+            raise _fail(
+                "CONTENT_RUN_STATE_CORRUPT",
+                f"evidence presentation for {npc_code}.{evidence} is not a durable targeted disclosure",
+            )
+        source_event = _knowledge_disclosure_event(
+            db, session_id=session_id, lore_id=evidence
+        )
+        if source_event is None:
+            raise _fail(
+                "CONTENT_RUN_STATE_CORRUPT",
+                f"belief correction for {npc_code}.{claim_ref} has no durable knowledge_revealed source",
+            )
+        source_result = source_event.result_json if isinstance(source_event.result_json, Mapping) else {}
+        source_meta = source_result.get("engine_meta", {})
+        source_seq = source_meta.get("sequence") if isinstance(source_meta, Mapping) else None
+        presentation_result = presentation_event.result_json if isinstance(presentation_event.result_json, Mapping) else {}
+        presentation_meta = presentation_result.get("engine_meta", {})
+        presentation_seq = presentation_meta.get("sequence") if isinstance(presentation_meta, Mapping) else None
+        if (
+            isinstance(source_seq, bool)
+            or not isinstance(source_seq, int)
+            or isinstance(presentation_seq, bool)
+            or not isinstance(presentation_seq, int)
+            or (source_event.turn_no, source_seq) >= (presentation_event.turn_no, presentation_seq)
+        ):
+            raise _fail(
+                "CONTENT_RUN_STATE_CORRUPT",
+                f"knowledge_revealed source for {npc_code}.{evidence} does not precede its presentation",
+            )
+        source_event_id = source_event.id
+        correction_event_id = event_ids.get(correction_seq)
+        correction_event = db.get(GameEventModel, correction_event_id) if correction_event_id else None
+        if correction_event is None or correction_event.event_type != "belief_corrected":
+            raise _fail(
+                "CONTENT_RUN_STATE_CORRUPT",
+                f"belief correction for {npc_code}.{claim_ref} has no durable correction event",
+            )
+        payload_field = "public_payload_json" if correction_event.public_payload_json is not None else "private_payload_json"
+        correction_payload = getattr(correction_event, payload_field)
+        if not isinstance(correction_payload, Mapping):
+            raise _fail("CONTENT_RUN_STATE_CORRUPT", "belief_corrected durable payload is invalid")
+        correction_payload = dict(correction_payload)
+        correction_payload["source_knowledge_event_id"] = source_event_id
+        correction_payload["evidence_presented_event_id"] = presentation_event_id
+        setattr(correction_event, payload_field, correction_payload)
+        row = db.query(NPCBeliefModel).filter(
+            NPCBeliefModel.session_id == session_id,
+            NPCBeliefModel.npc_id == template_id,
+            NPCBeliefModel.content_claim_ref == claim_ref,
+        ).one_or_none()
+        if row is None:
+            raise _fail(
+                "CONTENT_RUN_STATE_CORRUPT",
+                f"no structured belief row exists for {npc_code}.{claim_ref}; corrections must upsert an initialized row",
+            )
+        row.content_value_json = copy.deepcopy(value)
+        row.source_game_event_id = source_event_id
+        row.truth_status = "corrected"
+
+
+def _world_id_for_session(db: Session, session_id: str) -> str:
+    world_id = db.query(SessionModel.world_id).filter(SessionModel.id == session_id).scalar()
+    if not world_id:
+        raise _fail("CONTENT_BINDING_MISMATCH", f"session {session_id!r} has no world binding")
+    return world_id
+
+
 def _write_content_cognition(
     db: Session,
     *,
@@ -1052,7 +1366,7 @@ def apply_content_advance(
     if player_code not in locations:
         raise _fail("CONTENT_RUN_STATE_CORRUPT", f"final player location {player_code!r} is not in the published bundle")
     run_state = ContentRunState(
-        schema_version=CONTENT_RUN_STATE_SCHEMA_VERSION,
+        schema_version=_run_state_schema_version(current_binding.engine_rules_version),
         profile_id=CONTENT_PROFILE_ID,
         binding_hash=current_binding.runtime_hash,
         engine_rules_version=current_binding.engine_rules_version,
@@ -1062,6 +1376,15 @@ def apply_content_advance(
         flags=copy.deepcopy(dict(advance_result.final_state.flags)),
         route_overrides=copy.deepcopy(dict(advance_result.final_state.route_overrides)),
         pending_steps=tuple(step.step_key for step in (advance_result.pending_steps or ())),
+        subject_knowledge={
+            subject: sorted(lore_ids)
+            for subject, lore_ids in (advance_result.final_state.subject_knowledge or {}).items()
+        },
+        outcome=(
+            copy.deepcopy(dict(advance_result.final_state.terminal_outcome))
+            if advance_result.final_state.terminal_outcome is not None
+            else None
+        ),
     )
     old_flags = session_state.global_flags_json if session_state is not None else {}
     merged_flags = merge_content_run_state(old_flags, run_state)
@@ -1098,6 +1421,13 @@ def apply_content_advance(
         item_templates=item_templates,
     )
     _persist_scheduled_steps(db, session_id=session_id, result=advance_result)
+    if current_binding.engine_rules_version >= 2:
+        _persist_content_beliefs(
+            db,
+            session_id=session_id,
+            rules=context.rules,
+            advance_result=advance_result,
+        )
     # Flush is not a commit; it makes the carrier rows visible to cognition in the
     # same transaction and lets FK/unique failures abort the caller's whole UoW.
     db.flush()

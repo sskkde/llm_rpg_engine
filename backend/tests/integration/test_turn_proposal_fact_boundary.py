@@ -12,6 +12,8 @@ confirmed knowledge. This file proves that at the database level:
 * a hidden NPC result never appears as a public fact.
 """
 
+import json
+
 import pytest
 
 from llm_rpg.core import turn_service
@@ -26,6 +28,7 @@ from llm_rpg.storage.models import (
 
 from .turn_authority_fixtures import (
     authority_session,
+    committed_result_json,
     enable_all_stages,
     game_events,
     memory_facts,
@@ -73,23 +76,73 @@ class TestWorldTextNeverBecomesAFact:
             fact for fact in facts if fact.fact_type == "world_event"
         ], "the reference-only world stage must not create world_event facts"
 
-    def test_world_game_event_carries_no_candidate_event_text(
-        self, authority_session, monkeypatch
+    @pytest.mark.parametrize(
+        "stage_name,prompt_key,event_type,projection_key,response_factory",
+        [
+            ("world", "世界上下文", "world_tick", "world_progression", world_tick_json),
+            ("scene", "场景上下文", "scene", "scene_event_summary", scene_event_json),
+        ],
+        ids=["world", "scene"],
+    )
+    def test_reference_game_event_excludes_model_text_and_recovers_read_only(
+        self, authority_session, monkeypatch,
+        stage_name, prompt_key, event_type, projection_key, response_factory,
     ):
         enable_all_stages(monkeypatch)
         patch_llm_provider(monkeypatch, {
-            "世界上下文": world_tick_json(display_hint=FORGED_WORLD_TEXT),
+            prompt_key: response_factory(display_hint=FORGED_WORLD_TEXT),
             "可见上下文": narration_json("风声穿过广场。"),
         })
 
-        _turn(authority_session, key="world-event-key")
+        key = f"{stage_name}-event-key"
+        result = _turn(authority_session, key=key)
+        stage = next(item for item in result.llm_stage_results if item.stage_name == stage_name)
+        assert stage.accepted is True
+        assert stage.parsed_proposal["display_hint"] == FORGED_WORLD_TEXT
         db = authority_session.db
+        events = db.query(GameEventModel).filter_by(
+            session_id=authority_session.session.id, event_type=event_type
+        ).all()
+        assert len(events) == 1, "exercise an accepted reference, not an empty/rejected path"
+        event = events[0]
+        assert event.public_payload_json == {"referenced_event_ids": []}
+        assert event.result_json["creates_facts"] is False
+        assert "effects" not in event.result_json
+        assert event.private_payload_json is None
+        assert FORGED_WORLD_TEXT not in json.dumps(
+            [event.public_payload_json, event.private_payload_json, event.result_json],
+            ensure_ascii=False,
+        )
 
-        for event in db.query(GameEventModel).filter_by(
-            session_id=authority_session.session.id, event_type="world_tick"
-        ).all():
-            assert "candidate_events" not in (event.public_payload_json or {})
-            assert "effects" not in (event.result_json or {})
+        audit_before = committed_result_json(db, authority_session.session.id, result.turn_no)
+        assert audit_before[projection_key]["display_hint"] == FORGED_WORLD_TEXT
+        events_before = {
+            item.id: json.dumps(
+                [item.public_payload_json, item.private_payload_json, item.result_json],
+                sort_keys=True, ensure_ascii=False,
+            )
+            for item in game_events(db, authority_session.session.id)
+        }
+        model_calls = []
+
+        def reject_new_model_call(*args, **kwargs):
+            model_calls.append(True)
+            raise AssertionError("same-key recovery must not invoke a model")
+
+        monkeypatch.setattr(turn_service, "_create_llm_service_from_config", reject_new_model_call)
+        recovered = _turn(authority_session, key=key)
+        assert model_calls == []
+        assert recovered.transaction_id == result.transaction_id
+        assert recovered.turn_no == result.turn_no
+        assert recovered.action_resolution == result.action_resolution
+        assert committed_result_json(db, authority_session.session.id, result.turn_no) == audit_before
+        assert {
+            item.id: json.dumps(
+                [item.public_payload_json, item.private_payload_json, item.result_json],
+                sort_keys=True, ensure_ascii=False,
+            )
+            for item in game_events(db, authority_session.session.id)
+        } == events_before
 
     def test_scene_candidate_events_cannot_be_smuggled_in(
         self, authority_session, monkeypatch

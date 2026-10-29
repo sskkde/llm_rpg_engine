@@ -4,18 +4,22 @@ import { defineConfig, devices } from '@playwright/test';
  * Playwright configuration for E2E testing
  * @see https://playwright.dev/docs/test-configuration
  */
+const externalServer = process.env.PLAYWRIGHT_EXTERNAL_SERVER === '1';
+const mvpAcceptance = process.env.MVP_E2E === '1';
+const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:3000';
+
 export default defineConfig({
   testDir: './e2e',
-  fullyParallel: true,
+  fullyParallel: !mvpAcceptance,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  retries: mvpAcceptance ? 0 : process.env.CI ? 2 : 0,
+  workers: mvpAcceptance ? 1 : process.env.CI ? 1 : undefined,
   reporter: 'list',
-  timeout: 30000,
+  timeout: mvpAcceptance ? 130000 : 30000,
   use: {
-    baseURL: 'http://127.0.0.1:3000',
-    trace: 'on-first-retry',
-    screenshot: 'only-on-failure',
+    baseURL,
+    trace: mvpAcceptance ? 'off' : 'on-first-retry',
+    screenshot: mvpAcceptance ? 'off' : 'only-on-failure',
   },
   projects: [
     {
@@ -35,9 +39,9 @@ export default defineConfig({
       use: { ...devices['iPad Pro 11'] },
     },
   ],
-  webServer: {
+  webServer: externalServer ? undefined : {
     command: 'npm run dev -- --hostname 127.0.0.1 --port 3000',
-    url: 'http://127.0.0.1:3000',
+    url: baseURL,
     reuseExistingServer: !process.env.CI,
     timeout: 120000,
   },

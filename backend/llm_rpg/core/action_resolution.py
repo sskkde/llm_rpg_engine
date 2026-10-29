@@ -435,6 +435,47 @@ def resolve_player_idle(action: AuthorizedAction) -> ResolvedAction:
     )
 
 
+def resolve_player_wait(action: AuthorizedAction) -> ResolvedAction:
+    """Adjudicate a rules 2 wait: server-owned whole-minute duration.
+
+    The explicit minutes live in ``AuthorizedAction.wait_minutes`` (default 1);
+    the wire value was already bounds-checked at authorization time.
+    """
+    return ResolvedAction(
+        action=action,
+        status=ActionStatus.ACCEPTED,
+        state_changes={},
+        events=[_action_cause_event(
+            action,
+            target_ids=(),
+            public_payload={"action_type": action.action_type},
+            result_json={"physical_effect": False, "wait_minutes": action.wait_minutes or 1},
+        )],
+        audit={"rule": "player_wait", "physical_effect": False},
+    )
+
+
+def _resolve_player_item_action(action: AuthorizedAction) -> ResolvedAction:
+    """Adjudicate a rules 2 take/use start.
+
+    The action only takes effect at its cancellable kernel completion step:
+    starting it never moves the item. The completion outcome (acquired/failed)
+    is the engine's, produced by the WorldAdvancer against current ownership.
+    """
+    return ResolvedAction(
+        action=action,
+        status=ActionStatus.ACCEPTED,
+        state_changes={},
+        events=[_action_cause_event(
+            action,
+            target_ids=(action.target_ref,) if action.target_ref else (),
+            public_payload={"action_type": action.action_type, "target_item_id": action.target_ref},
+            result_json={"physical_effect": True, "effect_at_completion": True},
+        )],
+        audit={"rule": action.handler, "physical_effect": True, "deferred_to_completion": True},
+    )
+
+
 def resolve_player_action(
     action: AuthorizedAction,
     movement: Optional[MovementResolutionContext] = None,
@@ -454,6 +495,10 @@ def resolve_player_action(
         return resolve_player_inspect(action)
     if action.handler == "player_idle":
         return resolve_player_idle(action)
+    if action.handler == "player_wait":
+        return resolve_player_wait(action)
+    if action.handler in {"player_take", "player_use"}:
+        return _resolve_player_item_action(action)
     return reject_action(
         action, ActionDetailCode.NO_HANDLER, f"no handler for {action.handler!r}"
     )
@@ -591,7 +636,6 @@ def resolve_world_reference(action: AuthorizedAction) -> ResolvedAction:
                 visibility_scope="player_visible",
                 public_payload={
                     "referenced_event_ids": list(action.referenced_event_ids),
-                    "display_hint": action.display_hint,
                 },
                 result_json={"creates_facts": False},
             )
@@ -616,7 +660,6 @@ def resolve_scene_reference(action: AuthorizedAction) -> ResolvedAction:
                 visibility_scope="player_visible",
                 public_payload={
                     "referenced_event_ids": list(action.referenced_event_ids),
-                    "display_hint": action.display_hint,
                 },
                 result_json={
                     "creates_facts": False,

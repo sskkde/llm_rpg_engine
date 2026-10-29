@@ -1,0 +1,11 @@
+events:
+  - id: formation_anomaly_event
+    event_type: world_interrupt
+    name: 阵法异常
+    description: tick 12 阵法异常引发的玩家可感知中断。
+    visibility: public
+  - id: token_delivered_event
+    event_type: item_used
+    name: 令牌交付
+    description: 试炼峰使用令牌的交付事实。
+    visibility: public

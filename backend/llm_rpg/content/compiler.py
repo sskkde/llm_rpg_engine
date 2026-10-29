@@ -6,14 +6,18 @@ import hashlib
 import json
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Union
 
 from llm_rpg.models.content_v2 import (
     BUNDLE_SCHEMA_VERSION,
+    BUNDLE_SCHEMA_VERSION_V2,
     ENGINE_RULES_VERSION,
+    ENGINE_RULES_VERSION_V2,
     ContentPackV2,
+    ContentPackV3,
+    ContentV2Error,
 )
-from llm_rpg.content.validator_v2 import validate_pack_v2
+from llm_rpg.content.validator_v2 import validate_pack_v2, validate_pack_v3
 
 
 @dataclass(frozen=True)
@@ -23,6 +27,17 @@ class CompiledBundle:
     bundle_schema_version: int
     engine_rules_version: int
     ref_map: dict[str, str]
+
+
+PackV2OrV3 = Union[ContentPackV2, ContentPackV3]
+
+# The frozen per-schema-version (bundle, rules) pairs. Schema 2 source packages
+# always compile to bundle 1 / rules 1; schema 3 source packages to bundle 2 /
+# rules 2. Nothing else is accepted, and neither mapping may change.
+_SCHEMA_VERSION_PAIRS: dict[int, tuple[int, int]] = {
+    2: (BUNDLE_SCHEMA_VERSION, ENGINE_RULES_VERSION),
+    3: (BUNDLE_SCHEMA_VERSION_V2, ENGINE_RULES_VERSION_V2),
+}
 
 
 def canonical_json(value: Any) -> str:
@@ -42,11 +57,16 @@ def _runtime_hash_input(runtime_bundle: dict) -> dict:
     return {key: value for key, value in runtime_bundle.items() if key != "_source"}
 
 
-def compute_runtime_hash(runtime_bundle: dict) -> str:
+def compute_runtime_hash(
+    runtime_bundle: dict,
+    *,
+    bundle_schema_version: int = BUNDLE_SCHEMA_VERSION,
+    engine_rules_version: int = ENGINE_RULES_VERSION,
+) -> str:
     payload = {
         "bundle": _runtime_hash_input(runtime_bundle),
-        "bundle_schema_version": BUNDLE_SCHEMA_VERSION,
-        "engine_rules_version": ENGINE_RULES_VERSION,
+        "bundle_schema_version": bundle_schema_version,
+        "engine_rules_version": engine_rules_version,
     }
     return hashlib.sha256(canonical_json(payload).encode("utf-8")).hexdigest()
 
@@ -109,7 +129,7 @@ def _sort_nested_faction_collections(factions: list[dict]) -> list[dict]:
     return result
 
 
-def _ref_map(pack: ContentPackV2) -> dict[str, str]:
+def _ref_map(pack: PackV2OrV3) -> dict[str, str]:
     package_id = pack.manifest.id
     object_ids = [pack.world.id]
     for section in (
@@ -124,6 +144,11 @@ def _ref_map(pack: ContentPackV2) -> dict[str, str]:
         pack.quests,
         pack.plot_beats,
         pack.factions,
+        getattr(pack, "lore", ()),
+        getattr(pack, "interactions", ()),
+        getattr(pack, "outcomes", ()),
+        getattr(pack, "abilities", ()),
+        getattr(pack, "events", ()),
     ):
         object_ids.extend(item.id for item in section)
     refs: dict[str, str] = {}
@@ -134,36 +159,116 @@ def _ref_map(pack: ContentPackV2) -> dict[str, str]:
     return refs
 
 
-def compile_pack_v2(pack: ContentPackV2, *, source_hash: str = "") -> CompiledBundle:
-    """Compile a valid pack to its deterministic, JSON-serialisable bundle."""
-    issues = validate_pack_v2(pack)
+_BUNDLE_SECTIONS = (
+    "world",
+    "locations",
+    "routes",
+    "characters",
+    "items",
+    "initial_state",
+    "rules",
+    "schedules",
+    "goals",
+    "recipes",
+    "knowledge_rules",
+    "quests",
+    "plot_beats",
+    "factions",
+)
+
+_V3_BUNDLE_SECTIONS = _BUNDLE_SECTIONS + (
+    "lore",
+    "interactions",
+    "initial_beliefs",
+    "outcomes",
+    "abilities",
+    "events",
+)
+
+
+def _canonical_bundle(pack: PackV2OrV3, sections: tuple[str, ...]) -> dict[str, Any]:
+    dumped = pack.model_dump(mode="json", by_alias=True)
+    runtime_bundle: dict[str, Any] = {}
+    for section in sections:
+        value = dumped.get(section, [])
+        if section == "routes":
+            runtime_bundle[section] = _canonical_routes(value)
+        elif section == "initial_state":
+            runtime_bundle[section] = _sorted_initial_state(value)
+        elif section == "factions":
+            runtime_bundle[section] = _sort_nested_faction_collections(_sort_by_id(value))
+        elif section == "world":
+            runtime_bundle[section] = value
+        elif section == "initial_beliefs":
+            # Belief entries have no stable id; sort by their declared key.
+            runtime_bundle[section] = sorted(
+                value, key=lambda item: (item.get("npc_id", ""), item.get("claim_ref", ""))
+            )
+        else:
+            runtime_bundle[section] = _sort_by_id(value)
+    return runtime_bundle
+
+
+def _validate_and_compile(
+    pack: PackV2OrV3, *, source_hash: str
+) -> tuple[dict[str, Any], int, int, str]:
+    """Validate one pack and return (bundle, bundle_version, rules_version, hash)."""
+    schema_version = pack.manifest.schema_version
+    if schema_version not in _SCHEMA_VERSION_PAIRS:  # pragma: no cover - schema literal guards this
+        raise ContentV2Error(
+            "CONTENT_PACK_SCHEMA_UNSUPPORTED",
+            "manifest.schema_version",
+            f"unsupported content pack schema version {schema_version!r}",
+        )
+    bundle_schema_version, engine_rules_version = _SCHEMA_VERSION_PAIRS[schema_version]
+    if schema_version == 2:
+        issues = validate_pack_v2(pack)  # type: ignore[arg-type]
+    else:
+        issues = validate_pack_v3(pack)
     if issues:
         raise issues[0]
-
-    dumped = pack.model_dump(mode="json", by_alias=True)
-    runtime_bundle: dict[str, Any] = {
-        "world": dumped["world"],
-        "locations": _sort_by_id(dumped["locations"]),
-        "routes": _canonical_routes(dumped["routes"]),
-        "characters": _sort_by_id(dumped["characters"]),
-        "items": _sort_by_id(dumped["items"]),
-        "initial_state": _sorted_initial_state(dumped["initial_state"]),
-        "rules": _sort_by_id(dumped["rules"]),
-        "schedules": _sort_by_id(dumped["schedules"]),
-        "goals": _sort_by_id(dumped["goals"]),
-        "recipes": _sort_by_id(dumped["recipes"]),
-        "knowledge_rules": _sort_by_id(dumped["knowledge_rules"]),
-        "quests": _sort_by_id(dumped["quests"]),
-        "plot_beats": _sort_by_id(dumped["plot_beats"]),
-        "factions": _sort_nested_faction_collections(_sort_by_id(dumped["factions"])),
-        "_source": {"source_hash": source_hash},
-    }
+    sections = _BUNDLE_SECTIONS if schema_version == 2 else _V3_BUNDLE_SECTIONS
+    runtime_bundle = _canonical_bundle(pack, sections)
+    runtime_bundle["_source"] = {"source_hash": source_hash}
     runtime_bundle = _canonicalize_values(runtime_bundle)
-    runtime_hash = compute_runtime_hash(runtime_bundle)
+    runtime_hash = compute_runtime_hash(
+        runtime_bundle,
+        bundle_schema_version=bundle_schema_version,
+        engine_rules_version=engine_rules_version,
+    )
+    return runtime_bundle, bundle_schema_version, engine_rules_version, runtime_hash
+
+
+def compile_pack_v2(pack: ContentPackV2, *, source_hash: str = "") -> CompiledBundle:
+    """Compile a valid schema 2 pack to its deterministic, JSON-serialisable bundle."""
+    runtime_bundle, bundle_schema_version, engine_rules_version, runtime_hash = _validate_and_compile(
+        pack, source_hash=source_hash
+    )
     return CompiledBundle(
         runtime_bundle=runtime_bundle,
         runtime_hash=runtime_hash,
-        bundle_schema_version=BUNDLE_SCHEMA_VERSION,
-        engine_rules_version=ENGINE_RULES_VERSION,
+        bundle_schema_version=bundle_schema_version,
+        engine_rules_version=engine_rules_version,
         ref_map=_ref_map(pack),
     )
+
+
+def compile_pack_v3(pack: ContentPackV3, *, source_hash: str = "") -> CompiledBundle:
+    """Compile a valid schema 3 pack to bundle 2 / engine rules 2."""
+    runtime_bundle, bundle_schema_version, engine_rules_version, runtime_hash = _validate_and_compile(
+        pack, source_hash=source_hash
+    )
+    return CompiledBundle(
+        runtime_bundle=runtime_bundle,
+        runtime_hash=runtime_hash,
+        bundle_schema_version=bundle_schema_version,
+        engine_rules_version=engine_rules_version,
+        ref_map=_ref_map(pack),
+    )
+
+
+def compile_pack(pack: PackV2OrV3, *, source_hash: str = "") -> CompiledBundle:
+    """Dispatch compilation on the pack's frozen schema version."""
+    if isinstance(pack, ContentPackV3):
+        return compile_pack_v3(pack, source_hash=source_hash)
+    return compile_pack_v2(pack, source_hash=source_hash)

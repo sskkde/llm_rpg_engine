@@ -1,0 +1,5 @@
+initial_beliefs:
+  - npc_id: senior_sister
+    claim_ref: formation_safe
+    value: true
+    description: 静璃师姐起初确信阵法并无隐患。

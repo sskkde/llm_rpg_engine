@@ -1,0 +1,9 @@
+quests:
+  - id: submit_token_quest
+    name: 送达试炼令牌
+    description: 在 08:40 前把唯一的试炼令牌送抵试炼峰。
+    steps:
+      - id: reach_plaza
+        location_id: outer_plaza
+      - id: reach_peak
+        location_id: trial_peak

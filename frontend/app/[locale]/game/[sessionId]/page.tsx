@@ -2,11 +2,15 @@
 
 import { useState, useEffect, useCallback, use } from 'react';
 import {useTranslations} from 'next-intl';
+import { useRouter } from '@/i18n/navigation';
 import { ProtectedRoute } from '@/components/ui/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
+import { Button } from '@/components/ui/Button';
+import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { CollapsibleSection } from '@/components/ui/CollapsibleSection';
 import { NarrationPanel } from '@/components/game/NarrationPanel';
 import { ActionInput } from '@/components/game/ActionInput';
+import { MvpActionsPanel } from '@/components/game/MvpActionsPanel';
 import { RecommendedActions } from '@/components/game/RecommendedActions';
 import { StatePanel } from '@/components/game/StatePanel';
 import { LogPanel } from '@/components/game/LogPanel';
@@ -23,8 +27,8 @@ import { BGMControl } from '@/components/assets/BGMControl';
 import { SettingsPanel } from '@/components/game/SettingsPanel';
 import { NPCPortrait } from '@/components/assets/NPCPortrait';
 import { useTurnStream } from '@/hooks/useTurnStream';
-import { getSessionSnapshot, getAdventureLog, listSessionNpcs } from '@/lib/api';
-import type { SessionSnapshot, AdventureLogEntry, SessionNPC } from '@/types/api';
+import { getSessionSnapshot, getAdventureLog, getPlayerCurrentLocation } from '@/lib/api';
+import type { SessionSnapshot, AdventureLogEntry, SessionNPC, StructuredPlayerAction } from '@/types/api';
 
 /**
  * Extracts time of day from a time string.
@@ -39,11 +43,20 @@ function extractTimeOfDay(currentTime?: string): string | undefined {
   return undefined;
 }
 
+function readableError(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message) return error.message;
+  if (typeof error === 'object' && error !== null && 'detail' in error) {
+    const detail = (error as { detail?: unknown }).detail;
+    if (typeof detail === 'string' && detail) return detail;
+  }
+  return fallback;
+}
+
 export default function GameSessionPage({ params }: { params: Promise<{ sessionId: string }> }) {
   const { sessionId } = use(params);
   return (
     <ProtectedRoute>
-      <GameSessionContent sessionId={sessionId} />
+      <GameSessionContent key={sessionId} sessionId={sessionId} />
     </ProtectedRoute>
   );
 }
@@ -51,14 +64,32 @@ export default function GameSessionPage({ params }: { params: Promise<{ sessionI
 export function GameSessionContent({ sessionId }: { sessionId: string }) {
   const [snapshot, setSnapshot] = useState<SessionSnapshot | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [npcs, setNpcs] = useState<SessionNPC[]>([]);
   const [logEntries, setLogEntries] = useState<AdventureLogEntry[]>([]);
   const [selectedLogEntryId, setSelectedLogEntryId] = useState<string | null>(null);
   const [recommendedActions, setRecommendedActions] = useState<string[]>([]);
+  const [affordancesRefreshToken, setAffordancesRefreshToken] = useState(0);
 
-  const { isStreaming, isPending, isComplete, narration, error, usedFallback, streamingDuration, currentStage, streamFallbackNotice, submitTurn, clearError } = useTurnStream(sessionId);
+  const {
+    isStreaming,
+    isPending,
+    isComplete,
+    narration,
+    error,
+    usedFallback,
+    streamingDuration,
+    currentStage,
+    streamFallbackNotice,
+    recoveryState,
+    lastResult,
+    submitTurn,
+    clearError,
+    recoverPendingTurn,
+  } = useTurnStream(sessionId);
   const stageLabel = currentStage?.label ?? null;
   const t = useTranslations('Game');
+  const router = useRouter();
 
   const defaultRecommendedActions = useCallback(() => [
     t('defaultActions.lookAround'),
@@ -72,57 +103,109 @@ export function GameSessionContent({ sessionId }: { sessionId: string }) {
   }, [defaultRecommendedActions]);
 
   const refreshSnapshot = useCallback(async () => {
-    try {
-      const data = await getSessionSnapshot(sessionId);
-      setSnapshot(data);
-    } catch {
-      // Snapshot refresh failed; loading state handles this gracefully
-    }
+    const data = await getSessionSnapshot(sessionId);
+    setSnapshot(data);
+    return data;
   }, [sessionId]);
 
-  useEffect(() => {
-    const load = async () => {
-      setIsLoading(true);
-      await refreshSnapshot();
-      try {
-        const npcData = await listSessionNpcs(sessionId);
-        setNpcs(npcData.npcs);
-      } catch {
-        // NPC list load failed; empty state handles this gracefully
-      }
-      try {
-        const entries = await getAdventureLog(sessionId);
-        setLogEntries(entries);
-        syncRecommendedActions(entries);
-      } catch {
-        // Adventure log load failed; empty state handles this gracefully
-        setRecommendedActions(defaultRecommendedActions());
-      }
-      setIsLoading(false);
-    };
-    load();
-  }, [refreshSnapshot, sessionId, syncRecommendedActions, defaultRecommendedActions]);
+  const loadPage = useCallback(async () => {
+    const [snapshotResult, locationResult, logResult, recoveryResult] = await Promise.allSettled([
+      getSessionSnapshot(sessionId),
+      getPlayerCurrentLocation(sessionId),
+      getAdventureLog(sessionId),
+      recoverPendingTurn({ maxPolls: 1, pollIntervalMs: 0 }),
+    ]);
+    const failures: string[] = [];
 
-  const handleAction = useCallback(async (action: string) => {
-    setSelectedLogEntryId(null);
-    const result = await submitTurn(action);
-    if (result) {
-      const resultActions = result.recommended_actions ?? [];
-      setRecommendedActions(
-        resultActions.length > 0 ? resultActions : defaultRecommendedActions()
-      );
-      try {
-        const entries = await getAdventureLog(sessionId);
-        setLogEntries(entries);
-        if (resultActions.length === 0) {
-          syncRecommendedActions(entries);
-        }
-      } catch {
-        // Refresh failed after successful turn; stale log is acceptable
-      }
-      await refreshSnapshot();
+    if (snapshotResult.status === 'fulfilled') {
+      setSnapshot(snapshotResult.value);
+    } else {
+      failures.push(readableError(snapshotResult.reason, t('error')));
     }
-  }, [submitTurn, refreshSnapshot, sessionId, syncRecommendedActions, defaultRecommendedActions]);
+
+    if (locationResult.status === 'fulfilled') {
+      // Use the authenticated player's current-location projection. The debug
+      // session-NPC endpoint is not part of the player flow.
+      const present = locationResult.value.npcs_present ?? [];
+      const currentId = locationResult.value.location_id;
+      setNpcs(present.map((npc) => ({ npc_id: npc.npc_id, name: npc.name, location_id: currentId })));
+    } else {
+      failures.push(readableError(locationResult.reason, t('error')));
+    }
+
+    if (logResult.status === 'fulfilled') {
+      setLogEntries(logResult.value);
+      syncRecommendedActions(logResult.value);
+    } else {
+      failures.push(readableError(logResult.reason, t('error')));
+      setRecommendedActions(defaultRecommendedActions());
+    }
+
+    if (recoveryResult.status === 'rejected') {
+      failures.push(readableError(recoveryResult.reason, t('recoveryError')));
+    }
+    setLoadError(failures.length > 0 ? failures.join(' · ') : null);
+    setIsLoading(false);
+  }, [defaultRecommendedActions, recoverPendingTurn, sessionId, syncRecommendedActions, t]);
+
+  const retryLoadPage = useCallback(() => {
+    setIsLoading(true);
+    setLoadError(null);
+    void loadPage();
+  }, [loadPage]);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => active ? loadPage() : undefined);
+    return () => {
+      active = false;
+    };
+  }, [loadPage]);
+
+  const handleAction = useCallback(async (action: string, structuredAction?: StructuredPlayerAction) => {
+    setSelectedLogEntryId(null);
+    const result = await submitTurn(action, structuredAction);
+    if (!result) return;
+
+    const resultActions = result.recommended_actions ?? [];
+    setRecommendedActions(
+      resultActions.length > 0 ? resultActions : defaultRecommendedActions()
+    );
+    const [logResult, snapshotResult, locationResult] = await Promise.allSettled([
+      getAdventureLog(sessionId),
+      refreshSnapshot(),
+      getPlayerCurrentLocation(sessionId),
+    ]);
+    const failures: string[] = [];
+    if (logResult.status === 'fulfilled') {
+      setLogEntries(logResult.value);
+      if (resultActions.length === 0) syncRecommendedActions(logResult.value);
+    } else {
+      failures.push(readableError(logResult.reason, t('error')));
+    }
+    if (snapshotResult.status === 'rejected') {
+      failures.push(readableError(snapshotResult.reason, t('error')));
+    }
+    if (locationResult.status === 'fulfilled') {
+      const present = locationResult.value.npcs_present ?? [];
+      const currentId = locationResult.value.location_id;
+      setNpcs(present.map((npc) => ({ npc_id: npc.npc_id, name: npc.name, location_id: currentId })));
+    } else {
+      failures.push(readableError(locationResult.reason, t('error')));
+    }
+    setAffordancesRefreshToken((value) => value + 1);
+    setLoadError(failures.length > 0 ? failures.join(' · ') : null);
+  }, [defaultRecommendedActions, refreshSnapshot, sessionId, submitTurn, syncRecommendedActions, t]);
+
+  const handleCheckReceipt = useCallback(async () => {
+    const recovered = await recoverPendingTurn({ maxPolls: 1, pollIntervalMs: 0 });
+    if (recovered) {
+      setIsLoading(true);
+      setLoadError(null);
+      setAffordancesRefreshToken((value) => value + 1);
+      await loadPage();
+    }
+  }, [loadPage, recoverPendingTurn]);
 
   const selectedLogEntry = selectedLogEntryId
     ? logEntries.find((entry) => entry.id === selectedLogEntryId)
@@ -134,7 +217,7 @@ export function GameSessionContent({ sessionId }: { sessionId: string }) {
       ? selectedLogEntry.narration
       : logEntries.length > 0
       ? logEntries[logEntries.length - 1].narration
-      : '';
+      : lastResult?.narration ?? '';
 
   if (isLoading) {
     return (
@@ -146,6 +229,22 @@ export function GameSessionContent({ sessionId }: { sessionId: string }) {
 
   const currentLocationId = snapshot?.session_state?.current_location_id;
   const timeOfDay = extractTimeOfDay(snapshot?.session_state?.current_time);
+  const outcomeStatus = lastResult?.content_outcome?.status;
+  const terminalOutcome = outcomeStatus === 'succeeded' || outcomeStatus === 'failed';
+  const outcomeReason = typeof lastResult?.content_outcome?.reason === 'string'
+    ? lastResult.content_outcome.reason
+    : '';
+  const recoveryMessage = recoveryState === 'pending'
+    ? t('recoveryPending')
+    : recoveryState === 'unconfirmed'
+      ? t('recoveryUnconfirmed')
+      : recoveryState === 'incomplete'
+        ? t('recoveryIncomplete')
+        : recoveryState === 'aborted'
+          ? t('recoveryAborted')
+          : recoveryState === 'error'
+            ? t('recoveryError')
+            : t('recoveryPending');
   const npcsAtLocation = currentLocationId
     ? npcs.filter((npc) => npc.location_id === currentLocationId)
     : [];
@@ -162,6 +261,57 @@ export function GameSessionContent({ sessionId }: { sessionId: string }) {
           <SettingsPanel sessionId={sessionId} />
         </div>
       </div>
+
+      {loadError ? (
+        <ErrorMessage
+          message={loadError}
+          onRetry={retryLoadPage}
+          variant="card"
+          data-testid="game-load-error"
+        />
+      ) : null}
+
+      {isPending && !isStreaming ? (
+        <div
+          role="status"
+          data-testid="turn-recovery-status"
+          className="my-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100"
+        >
+          <p>{recoveryMessage}</p>
+          {error ? <p className="mt-2 text-sm">{error}</p> : null}
+          <Button
+            type="button"
+            variant="outline"
+            className="mt-3"
+            disabled={isStreaming}
+            onClick={() => void handleCheckReceipt()}
+            data-testid="check-turn-receipt"
+          >
+            {t('checkReceipt')}
+          </Button>
+        </div>
+      ) : null}
+
+      {terminalOutcome ? (
+        <div
+          role="status"
+          data-testid="terminal-outcome"
+          className="my-4 rounded-xl border border-indigo-300 bg-indigo-50 p-5 text-slate-900 dark:border-indigo-700 dark:bg-indigo-950/30 dark:text-slate-100"
+        >
+          <h2 className="text-lg font-semibold">
+            {t(outcomeStatus === 'succeeded' ? 'storySucceeded' : 'storyFailed')}
+          </h2>
+          {outcomeReason ? <p className="mt-2">{outcomeReason}</p> : null}
+          <Button
+            type="button"
+            className="mt-4"
+            onClick={() => router.push('/saves')}
+            data-testid="start-another-game"
+          >
+            {t('startAnotherGame')}
+          </Button>
+        </div>
+      ) : null}
 
       {currentLocationId && (
         <SceneBackground
@@ -184,17 +334,32 @@ export function GameSessionContent({ sessionId }: { sessionId: string }) {
       )}
 
       <TurnErrorPanel error={error} usedFallback={usedFallback} onDismiss={clearError} />
+      {recoveryState === 'aborted' ? (
+        <p role="status" data-testid="turn-explicitly-aborted" className="my-3 text-sm text-amber-700 dark:text-amber-300">
+          {t('recoveryAborted')}
+        </p>
+      ) : null}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-4">
         <div className="lg:col-span-2 space-y-4">
           <NarrationPanel narration={currentNarration} isStreaming={isStreaming} isComplete={isComplete} streamingDuration={streamingDuration} stageLabel={stageLabel} fallbackNotice={streamFallbackNotice} />
           {/* TurnStageStatus removed - stage display is now integrated into NarrationPanel */}
-          <RecommendedActions
-            actions={recommendedActions}
-            onSelect={handleAction}
-            isDisabled={isPending}
-          />
-          <ActionInput onSubmit={handleAction} isDisabled={isPending} />
+          {!terminalOutcome ? (
+            <>
+              <MvpActionsPanel
+                sessionId={sessionId}
+                isDisabled={isPending || isStreaming}
+                refreshToken={affordancesRefreshToken}
+                onSubmit={handleAction}
+              />
+              <RecommendedActions
+                actions={recommendedActions}
+                onSelect={handleAction}
+                isDisabled={isPending}
+              />
+              <ActionInput onSubmit={handleAction} isDisabled={isPending} />
+            </>
+          ) : null}
 
           {/* Mobile: Collapsible State and Log sections below main content */}
           <div className="lg:hidden space-y-4 pt-2">

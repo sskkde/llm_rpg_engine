@@ -1,0 +1,195 @@
+rules:
+  - id: rival_depart
+    name: 竞争者出发
+    description: 竞争者 tick 6 从山门出发前往外门广场。
+    trigger:
+      type: on_time_crossed
+      due_tick: 6
+      phase: npc_move
+    condition:
+      all:
+        - type: actor_alive
+          actor: rival
+        - type: item_owner_is
+          item: trial_token
+          owner: location:outer_plaza
+    effects:
+      - type: npc_action_start
+        actor: rival
+        action: move
+        target: outer_plaza
+    fire_policy:
+      mode: once_per_instance
+    priority: 60
+
+  - id: rival_take_token
+    name: 竞争者取令牌
+    description: 竞争者 tick 9 尝试取走令牌（同刻先于玩家完成步）。
+    trigger:
+      type: on_time_crossed
+      due_tick: 9
+      phase: item
+    condition:
+      all:
+        - type: actor_alive
+          actor: rival
+        - type: item_owner_is
+          item: trial_token
+          owner: location:outer_plaza
+    effects:
+      - type: npc_action_start
+        actor: rival
+        action: take
+        target: trial_token
+    fire_policy:
+      mode: once_per_instance
+    priority: 80
+
+  - id: formation_anomaly_tick
+    name: 阵法异常
+    description: tick 12 阵法异常爆发，并带来一次可感知中断。
+    trigger:
+      type: on_time_crossed
+      due_tick: 12
+      phase: environment
+    effects:
+      - type: flag_set
+        key: formation_anomaly
+        value: true
+      - type: interrupt
+        kind: formation_anomaly
+        message: 山间阵法骤然震荡，一股乱流切断了你的行动。
+    fire_policy:
+      mode: once_per_instance
+    priority: 90
+
+  - id: correct_senior_belief
+    name: 出示证据纠正信念
+    description: 玩家在藏书阁与静璃师姐面对面交谈，出示档案证据后纠正其信念。
+    trigger:
+      type: on_action_completed
+      action: talk
+      actor: player
+      location: scriptorium
+    condition:
+      all:
+        - type: knowledge_has
+          subject: player
+          lore: formation_flaw_evidence
+        - type: actor_at_location
+          actor: player
+          location: scriptorium
+        - type: actor_at_location
+          actor: senior_sister
+          location: scriptorium
+        - type: actor_alive
+          actor: senior_sister
+        - type: belief_is
+          npc: senior_sister
+          claim_ref: formation_safe
+          value: true
+    effects:
+      - type: belief_correct
+        npc: senior_sister
+        claim_ref: formation_safe
+        value: false
+        evidence: formation_flaw_evidence
+    fire_policy:
+      mode: once_per_instance
+    priority: 70
+
+  - id: senior_grants_protection
+    name: 获得防护协助
+    description: 信念纠正后，师姐在藏书阁为玩家布下防护。
+    trigger:
+      type: on_action_completed
+      action: talk
+      actor: player
+      location: scriptorium
+    condition:
+      all:
+        - type: belief_is
+          npc: senior_sister
+          claim_ref: formation_safe
+          value: false
+        - type: actor_at_location
+          actor: player
+          location: scriptorium
+        - type: actor_at_location
+          actor: senior_sister
+          location: scriptorium
+        - type: actor_alive
+          actor: senior_sister
+    effects:
+      - type: flag_set
+        key: protection_granted
+        value: true
+    fire_policy:
+      mode: once_per_instance
+    priority: 50
+
+  - id: peak_unprotected_failure
+    name: 无防护入峰失败
+    description: 异常后未获防护协助仍使用令牌，明确失败而非假成功。
+    trigger:
+      type: on_action_completed
+      action: use
+      actor: player
+      location: trial_peak
+    condition:
+      all:
+        - type: flag_equals
+          key: formation_anomaly
+          value: true
+        - type: flag_equals
+          key: protection_granted
+          value: false
+    effects:
+      - type: outcome_set
+        status: failed
+        reason: unprotected_use
+    fire_policy:
+      mode: once_per_instance
+    priority: 95
+
+  - id: peak_deliver_success
+    name: 成功交付
+    description: 令牌在试炼峰被使用且条件满足：异常前送达，或异常后已有防护。
+    trigger:
+      type: on_action_completed
+      action: use
+      actor: player
+      location: trial_peak
+    condition:
+      any:
+        - type: flag_equals
+          key: formation_anomaly
+          value: false
+        - type: flag_equals
+          key: protection_granted
+          value: true
+    effects:
+      - type: outcome_set
+        status: succeeded
+        reason: delivered_in_time
+    fire_policy:
+      mode: once_per_instance
+    priority: 40
+
+  - id: deadline_at_tick_40
+    name: 截止判定
+    description: tick 40 环境相位先行判定：未终局者在此进入失败终局；40 同刻截止胜。
+    trigger:
+      type: on_time_crossed
+      due_tick: 40
+      phase: environment
+    effects:
+      - type: outcome_set
+        status: failed
+        reason: missed_deadline
+      - type: interrupt
+        kind: trial_deadline
+        message: 试炼截止已到，阵法光幕缓缓落下。
+    fire_policy:
+      mode: once_per_instance
+    priority: 100

@@ -10,6 +10,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Loading } from '@/components/ui/Loading';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { SessionList } from '@/components/saves/SessionList';
+import { MvpPlayerFlow } from '@/components/game/MvpPlayerFlow';
 import {getSaveSlot, getWorldState, loadSession, manualSave} from '@/lib/api';
 import type { SaveSlotDetail } from '@/types/api';
 
@@ -65,7 +66,11 @@ function SaveDetailContent({ saveId }: { saveId: string }) {
     }
   };
 
-  const handleStartNewGame = async () => {
+  const handleStartNewGame = (instance: { session_id: string }) => {
+    router.push(`/game/${instance.session_id}`);
+  };
+
+  const handleStartLegacyGame = async () => {
     if (!save) return;
 
     setIsStartingGame(true);
@@ -130,12 +135,20 @@ function SaveDetailContent({ saveId }: { saveId: string }) {
         </p>
       </Card>
 
+      <MvpPlayerFlow onStarted={handleStartNewGame} />
+
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-4">
         <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
           {t('sessions')}
         </h2>
-        <Button onClick={handleStartNewGame} isLoading={isStartingGame} disabled={isStartingGame}>
-          {isStartingGame ? t('startingGame') : t('startNewGame')}
+        <Button
+          variant="outline"
+          onClick={handleStartLegacyGame}
+          isLoading={isStartingGame}
+          disabled={isStartingGame}
+          data-testid="start-legacy-game"
+        >
+          {isStartingGame ? t('startingGame') : t('startLegacyGame')}
         </Button>
       </div>
       <SessionList

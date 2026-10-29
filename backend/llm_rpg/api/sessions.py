@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from ..storage.database import get_db
 from ..storage.models import (
     UserModel, SessionModel, SessionStateModel, SessionPlayerStateModel, EventLogModel,
-    StoryPackageVersionModel, WorldModel,
+    StoryPackageVersionModel, WorldModel, LocationModel,
 )
 from ..storage.repositories import (
     SessionRepository,
@@ -21,6 +21,9 @@ from ..storage.repositories import (
 from .auth import get_current_active_user
 from .turn_output import recommended_actions_from_result
 from ..core.feature_flags import story_package_instance_enabled
+from ..core.content_runtime import load_content_runtime_context
+from ..core.projections import resolve_content_public_visibility
+from ..core.action_authorization import CONCEALED_LOCATION_TAGS, CONCEALED_LOCATION_TYPES
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
@@ -231,6 +234,87 @@ def get_adventure_log(
 
 
 # =============================================================================
+# Public content catalog
+# =============================================================================
+
+class PublicContentVersionResponse(BaseModel):
+    version_id: str
+    version: str
+    published_at: Optional[datetime] = None
+
+
+class PublicContentPackageResponse(BaseModel):
+    story_package_id: str
+    versions: List[PublicContentVersionResponse] = Field(default_factory=list)
+
+
+class PublicContentCatalogResponse(BaseModel):
+    packages: List[PublicContentPackageResponse] = Field(default_factory=list)
+
+
+@router.get("/content-catalog", response_model=PublicContentCatalogResponse)
+def list_public_content_catalog(
+    current_user: UserModel = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """List only public identifiers for published, bound content_v1 versions.
+
+    The response is an explicit metadata allowlist: it never serializes a
+    version manifest, runtime bundle, rules, plans, or Lore.
+    """
+    rows = (
+        db.query(StoryPackageVersionModel, WorldModel)
+        .join(WorldModel, StoryPackageVersionModel.world_id == WorldModel.id)
+        .filter(StoryPackageVersionModel.status == "published")
+        .order_by(
+            StoryPackageVersionModel.story_package_id.asc(),
+            desc(StoryPackageVersionModel.published_at),
+            StoryPackageVersionModel.version.asc(),
+            StoryPackageVersionModel.id.asc(),
+        )
+        .all()
+    )
+    packages: Dict[str, PublicContentPackageResponse] = {}
+    for version, world in rows:
+        ruleset = world.ruleset_json if isinstance(world.ruleset_json, dict) else {}
+        profile = ruleset.get("content_profile")
+        if (
+            world.story_package_version_id != version.id
+            or not isinstance(profile, dict)
+            or profile.get("id") != "content_v1"
+            or "phase3_profile" in ruleset
+            or not isinstance(version.runtime_bundle_json, dict)
+            or profile.get("runtime_hash") != version.runtime_hash
+            or profile.get("schema_version") != version.runtime_schema_version
+            or profile.get("engine_rules_version") != (version.engine_rules_version or 1)
+        ):
+            continue
+
+        bound_worlds = (
+            db.query(WorldModel.id)
+            .filter(WorldModel.story_package_version_id == version.id)
+            .limit(2)
+            .all()
+        )
+        if len(bound_worlds) != 1 or bound_worlds[0][0] != world.id:
+            continue
+
+        package = packages.setdefault(
+            version.story_package_id,
+            PublicContentPackageResponse(story_package_id=version.story_package_id),
+        )
+        package.versions.append(
+            PublicContentVersionResponse(
+                version_id=version.id,
+                version=version.version,
+                published_at=version.published_at,
+            )
+        )
+
+    return PublicContentCatalogResponse(packages=list(packages.values()))
+
+
+# =============================================================================
 # Player Story Package Instantiate
 # =============================================================================
 
@@ -381,4 +465,213 @@ def instantiate_story_package(
         playthrough_instance_id=instance_id,
         session_id=session_id,
         version_id=selected.id if use_content_factory else None,
+    )
+
+
+# =============================================================================
+# Read-only player action affordances
+# =============================================================================
+
+class ActionAffordanceLocationResponse(BaseModel):
+    location_id: str
+    name: str
+
+
+class ActionInteractionResponse(BaseModel):
+    id: str
+    name: str
+    action: str
+
+
+class ActionLoreResponse(BaseModel):
+    id: str
+    name: str
+    text: str
+
+
+class ActionItemResponse(BaseModel):
+    id: str
+    name: str
+    owner_type: Literal["location", "player"]
+    player_can_take: bool
+    player_can_use: bool
+
+
+class ActionMoveDestinationResponse(BaseModel):
+    location_id: str
+    name: str
+    duration_minutes: int
+
+
+class ActionAffordancesResponse(BaseModel):
+    session_id: str
+    enabled: bool
+    runtime_mode: Literal["legacy", "content_v1"]
+    engine_rules_version: Optional[int] = None
+    location: Optional[ActionAffordanceLocationResponse] = None
+    interactions: List[ActionInteractionResponse] = Field(default_factory=list)
+    known_lore: List[ActionLoreResponse] = Field(default_factory=list)
+    visible_items: List[ActionItemResponse] = Field(default_factory=list)
+    move_destinations: List[ActionMoveDestinationResponse] = Field(default_factory=list)
+    outcome: Optional[Dict[str, Any]] = None
+
+
+def _empty_action_affordances(
+    session_id: str,
+    *,
+    runtime_mode: Literal["legacy", "content_v1"] = "legacy",
+    engine_rules_version: Optional[int] = None,
+) -> ActionAffordancesResponse:
+    return ActionAffordancesResponse(
+        session_id=session_id,
+        enabled=False,
+        runtime_mode=runtime_mode,
+        engine_rules_version=engine_rules_version,
+    )
+
+
+def _is_concealed_action_destination(location: LocationModel) -> bool:
+    tags = {str(tag).lower() for tag in (location.tags or [])}
+    if tags & CONCEALED_LOCATION_TAGS:
+        return True
+    if str(location.location_type or "").lower() in CONCEALED_LOCATION_TYPES:
+        return True
+    return bool(location.discovery_rules_json)
+
+
+@router.get(
+    "/{session_id}/action-affordances",
+    response_model=ActionAffordancesResponse,
+)
+def get_session_action_affordances(
+    session_id: str,
+    current_user: UserModel = Depends(get_current_active_user),
+    db: Session = Depends(get_db),
+):
+    """Return only owner-visible, currently legal structured-action targets.
+
+    This projection is read-only. ``load_content_runtime_context`` builds an
+    isolated state overlay for fresh sessions; it never persists defaults or
+    materializes gameplay rows. NPC targets are intentionally omitted here and
+    must come from the player current-location projection.
+    """
+    session = SessionRepository(db).get_by_id(session_id)
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    if session.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied")
+
+    visibility = resolve_content_public_visibility(db, session)
+    if visibility is None:
+        return _empty_action_affordances(session_id)
+
+    runtime = load_content_runtime_context(db, session_id=session_id)
+    rules = runtime.rules
+    engine_rules_version = rules.data.engine_rules_version
+    current_code = runtime.state.player_location_code
+    location_rows = (
+        db.query(LocationModel)
+        .filter(LocationModel.world_id == runtime.binding.world_id)
+        .all()
+    )
+    locations_by_code = {row.code: row for row in location_rows if row.code}
+    current_location = locations_by_code.get(current_code or "")
+    current_location_response = (
+        ActionAffordanceLocationResponse(location_id=current_location.id, name=current_location.name)
+        if current_location is not None
+        else None
+    )
+
+    # Structured action wire contract v3 is only authorized for rules 2. Keep
+    # legacy/content rules 1 clients compatible and return no speculative targets.
+    if engine_rules_version < 2:
+        return _empty_action_affordances(
+            session_id,
+            runtime_mode="content_v1",
+            engine_rules_version=engine_rules_version,
+        )
+
+    interactions = [
+        ActionInteractionResponse(
+            id=interaction_id,
+            name=str(definition.get("name") or interaction_id),
+            action=str(definition.get("action")),
+        )
+        for interaction_id, definition in sorted(rules.data.interactions.items())
+        if definition.get("location_id") == current_code
+        and definition.get("action") in {"observe", "inspect"}
+    ]
+
+    known_lore = []
+    for lore_id in sorted(runtime.state.subject_knowledge.get("player", set())):
+        lore = rules.data.lore.get(lore_id)
+        if lore is None:
+            continue
+        known_lore.append(ActionLoreResponse(
+            id=lore_id,
+            name=str(lore.get("name") or lore_id),
+            text=str(lore.get("text") or ""),
+        ))
+
+    visible_items = []
+    for item_id, instance in sorted(runtime.state.item_instances.items()):
+        definition = rules.data.items.get(item_id)
+        if definition is None:
+            continue
+        if instance.owner_type == "player" and instance.owner_ref == "player":
+            owner_type = "player"
+        elif (
+            instance.owner_type == "location"
+            and instance.owner_ref == current_code
+            and item_id in visibility.perceivable_item_instance_keys
+        ):
+            owner_type = "location"
+        else:
+            # In particular, never surface another NPC's carried inventory.
+            continue
+        visible_items.append(ActionItemResponse(
+            id=item_id,
+            name=str(definition.get("name") or item_id),
+            owner_type=owner_type,
+            player_can_take=(
+                owner_type == "location" and definition.get("player_can_take", True) is True
+            ),
+            player_can_use=(
+                owner_type == "player" and definition.get("player_can_use", False) is True
+            ),
+        ))
+
+    move_destinations = []
+    if current_code:
+        for destination_code in sorted(rules.data.locations):
+            if destination_code == current_code:
+                continue
+            if not runtime.state.route_is_open(current_code, destination_code):
+                continue
+            duration = rules.player_move_ticks(current_code, destination_code)
+            destination = locations_by_code.get(destination_code)
+            if (
+                duration is None
+                or destination is None
+                or _is_concealed_action_destination(destination)
+            ):
+                continue
+            move_destinations.append(ActionMoveDestinationResponse(
+                location_id=destination.id,
+                name=destination.name,
+                duration_minutes=duration,
+            ))
+
+    outcome = runtime.state.terminal_outcome
+    return ActionAffordancesResponse(
+        session_id=session_id,
+        enabled=True,
+        runtime_mode="content_v1",
+        engine_rules_version=engine_rules_version,
+        location=current_location_response,
+        interactions=interactions,
+        known_lore=known_lore,
+        visible_items=visible_items,
+        move_destinations=move_destinations,
+        outcome=dict(outcome) if isinstance(outcome, dict) else None,
     )

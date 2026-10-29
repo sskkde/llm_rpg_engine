@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Callable, Optional
 
-from sqlalchemy import func, text, update
+from sqlalchemy import func, select as sa_select, text, update
 from sqlalchemy.orm import Session
 
 from .turn_concurrency import acquire_turn_lock
@@ -89,6 +89,29 @@ def db_now(db: Session) -> datetime:
     return value.replace(tzinfo=None) if value.tzinfo else value
 
 
+def _admission_fact_deadline(
+    current: datetime, fact_deadline_seconds: Optional[float]
+) -> Optional[datetime]:
+    """Build this generation's deadline from the DB admission time.
+
+    ``None`` is the legacy unlimited-deadline contract. When a request deadline
+    scope is active, its fact remainder is authoritative and is re-read only after
+    the caller has acquired the session lock and sampled ``current``.
+    """
+    if fact_deadline_seconds is None:
+        return None
+
+    seconds = float(fact_deadline_seconds)
+    from .request_deadline import current_request_deadline
+
+    request_deadline = current_request_deadline()
+    if request_deadline is not None and request_deadline.enabled:
+        remaining = request_deadline.remaining("fact")
+        if remaining is not None:
+            seconds = remaining
+    return current + timedelta(seconds=max(0.0, seconds))
+
+
 def _lock_session(db: Session, session_id: str) -> None:
     # Session-scoped advisory lock precedes all transaction-row reads/writes.
     acquire_turn_lock(db, session_id, timeout_seconds=0)
@@ -141,10 +164,12 @@ def _adjudicate_history(db: Session, row: TurnTransactionModel) -> Optional[Clai
 def create_or_resume_claim(
     db: Session, session_id: str, idempotency_key: str, request_fingerprint: str,
     turn_no: Optional[int] = None, now: Optional[datetime] = None,
+    fact_deadline_seconds: Optional[float] = None,
 ) -> ClaimOutcome:
     """Create or classify a key under the per-session lock; caller owns commit/rollback."""
     _lock_session(db, session_id)
     current = now or db_now(db)
+    admission_deadline = _admission_fact_deadline(current, fact_deadline_seconds)
     if turn_no is None:
         max_turn = db.query(func.max(EventLogModel.turn_no)).filter(
             EventLogModel.session_id == session_id
@@ -197,20 +222,28 @@ def create_or_resume_claim(
             db.flush()
             return ClaimOutcome(ClaimStatus.EXPIRED)
         return _takeover_expired_claim(
-            db, expired_pending, session_id, idempotency_key, request_fingerprint, turn_no, current
+            db, expired_pending, session_id, idempotency_key, request_fingerprint, turn_no, current,
+            fact_deadline_at=admission_deadline,
         )
     if same:
         # Aborted claims may safely be retried in place; expired pending claims use explicit steal API.
         if same.status == "aborted":
+            retry_values = {
+                "status": "pending",
+                "lease_expires_at": current + timedelta(seconds=LEASE_SECONDS),
+                "fencing_generation": (same.fencing_generation or 0) + 1,
+                "aborted_at": None,
+                "error_json": None,
+            }
+            if admission_deadline is not None:
+                retry_values["fact_deadline_at"] = admission_deadline
             result = db.execute(update(TurnTransactionModel).where(
                 TurnTransactionModel.id == same.id, TurnTransactionModel.session_id == session_id,
                 TurnTransactionModel.idempotency_key == idempotency_key,
                 TurnTransactionModel.request_fingerprint == request_fingerprint,
                 TurnTransactionModel.fencing_generation == same.fencing_generation,
                 TurnTransactionModel.status == "aborted",
-            ).values(status="pending", lease_expires_at=current + timedelta(seconds=LEASE_SECONDS),
-                     fencing_generation=(same.fencing_generation or 0) + 1, aborted_at=None,
-                     error_json=None).execution_options(synchronize_session=False))
+            ).values(**retry_values).execution_options(synchronize_session=False))
             if result.rowcount != 1:
                 raise ClaimRejected("claim retry CAS failed")
             db.expire(same); db.refresh(same)
@@ -223,6 +256,19 @@ def create_or_resume_claim(
                         "request_fingerprint": aborted.request_fingerprint,
                         "generation": aborted.fencing_generation,
                         "error": _sanitize_error(aborted.error_json or {"category": "aborted"})})
+        takeover_values = {
+            "idempotency_key": idempotency_key,
+            "request_fingerprint": request_fingerprint,
+            "fencing_generation": (aborted.fencing_generation or 0) + 1,
+            "lease_expires_at": current + timedelta(seconds=LEASE_SECONDS),
+            "attempt_history_json": history,
+            "status": "pending",
+            "started_at": current,
+            "aborted_at": None,
+            "error_json": None,
+        }
+        if admission_deadline is not None:
+            takeover_values["fact_deadline_at"] = admission_deadline
         result = db.execute(update(TurnTransactionModel).where(
             TurnTransactionModel.id == aborted.id, TurnTransactionModel.session_id == session_id,
             TurnTransactionModel.idempotency_key == aborted.idempotency_key,
@@ -230,11 +276,7 @@ def create_or_resume_claim(
             TurnTransactionModel.turn_no == aborted.turn_no,
             TurnTransactionModel.fencing_generation == aborted.fencing_generation,
             TurnTransactionModel.status == "aborted",
-        ).values(idempotency_key=idempotency_key, request_fingerprint=request_fingerprint,
-                 fencing_generation=(aborted.fencing_generation or 0) + 1,
-                 lease_expires_at=current + timedelta(seconds=LEASE_SECONDS),
-                 attempt_history_json=history, status="pending", started_at=current,
-                 aborted_at=None, error_json=None).execution_options(synchronize_session=False))
+        ).values(**takeover_values).execution_options(synchronize_session=False))
         if result.rowcount != 1:
             raise ClaimRejected("aborted claim takeover CAS failed")
         db.expire(aborted); db.refresh(aborted)
@@ -244,13 +286,21 @@ def create_or_resume_claim(
         request_fingerprint=request_fingerprint,
         lease_expires_at=current + timedelta(seconds=LEASE_SECONDS), fencing_generation=1,
         attempt_history_json=[], status="pending", started_at=current,
+        fact_deadline_at=admission_deadline,
     )
     db.add(row)
     db.flush()
     return ClaimOutcome(ClaimStatus.NEW, _token(row))
 
 
-def _cas_token(db: Session, token: ClaimToken, values: dict | Callable[[datetime], dict], *, require_live: bool = True) -> None:
+def _cas_token(
+    db: Session,
+    token: ClaimToken,
+    values: dict | Callable[[datetime], dict],
+    *,
+    require_live: bool = True,
+    enforce_fact_deadline: bool = False,
+) -> None:
     _lock_session(db, token.session_id)
     current = db_now(db)
     if callable(values):
@@ -269,13 +319,37 @@ def _cas_token(db: Session, token: ClaimToken, values: dict | Callable[[datetime
         # Python-bound db_now() value (which may become stale while the worker pauses).
         lease_clock = func.clock_timestamp() if db.get_bind().dialect.name == "postgresql" else func.current_timestamp()
         stmt = stmt.where(TurnTransactionModel.lease_expires_at > lease_clock)
+        if enforce_fact_deadline:
+            # New-profile claims may not commit facts after their admission-time
+            # deadline; the in-database clock is the only authority.
+            stmt = stmt.where(
+                TurnTransactionModel.fact_deadline_at.is_(None)
+                | (TurnTransactionModel.fact_deadline_at >= lease_clock)
+            )
     result = db.execute(stmt.values(**values))
     if result.rowcount != 1:
         raise ClaimRejected("claim token CAS rejected")
 
 
 def heartbeat_claim(db: Session, token: ClaimToken) -> None:
-    _cas_token(db, token, lambda current: {"lease_expires_at": current + timedelta(seconds=LEASE_SECONDS)})
+    """Renew the lease, never extending it past the claim's fact deadline.
+
+    A deadline-bearing claim whose 90s fact window has elapsed cannot be kept
+    alive by heartbeats: the renewal CAS then matches a past lease time and is
+    rejected, so the worker marks the claim lost instead of committing late.
+    """
+    deadline_row = db.execute(
+        sa_select(TurnTransactionModel.fact_deadline_at).where(TurnTransactionModel.id == token.transaction_id)
+    ).first()
+    fact_deadline_at = deadline_row[0] if deadline_row else None
+
+    def _renewal(current: datetime) -> dict:
+        proposed = current + timedelta(seconds=LEASE_SECONDS)
+        if fact_deadline_at is not None and proposed > fact_deadline_at:
+            proposed = fact_deadline_at
+        return {"lease_expires_at": proposed}
+
+    _cas_token(db, token, _renewal)
 
 
 def commit_claim(db: Session, token: ClaimToken, *, world_time_after: Optional[str] = None) -> None:
@@ -287,11 +361,16 @@ def commit_claim(db: Session, token: ClaimToken, *, world_time_after: Optional[s
     claim it no longer owns. The caller owns the transaction: a rejection rolls the
     whole turn back instead of leaving a partial commit.
     """
-    _cas_token(db, token, lambda current: {
-        "status": "committed",
-        "committed_at": current,
-        "world_time_after": world_time_after,
-    })
+    _cas_token(
+        db,
+        token,
+        lambda current: {
+            "status": "committed",
+            "committed_at": current,
+            "world_time_after": world_time_after,
+        },
+        enforce_fact_deadline=True,
+    )
 
 
 def _sanitize_error(error_info) -> dict:
@@ -312,11 +391,25 @@ def abort_claim(db: Session, token: ClaimToken, error_info) -> None:
 def _takeover_expired_claim(
     db: Session, row: TurnTransactionModel, session_id: str, idempotency_key: str,
     request_fingerprint: str, turn_no: int, current: datetime,
+    fact_deadline_at: Optional[datetime] = None,
 ) -> ClaimOutcome:
     history = list(row.attempt_history_json or [])
     history.append({"idempotency_key": row.idempotency_key, "request_fingerprint": row.request_fingerprint,
                     "generation": row.fencing_generation,
                     "error": _sanitize_error(row.error_json or {"category": "lease_expired"})})
+    takeover_values = {
+        "idempotency_key": idempotency_key,
+        "request_fingerprint": request_fingerprint,
+        "turn_no": turn_no,
+        "fencing_generation": (row.fencing_generation or 0) + 1,
+        "lease_expires_at": current + timedelta(seconds=LEASE_SECONDS),
+        "attempt_history_json": history,
+        "started_at": current,
+        "aborted_at": None,
+        "error_json": None,
+    }
+    if fact_deadline_at is not None:
+        takeover_values["fact_deadline_at"] = fact_deadline_at
     result = db.execute(update(TurnTransactionModel).where(
         TurnTransactionModel.id == row.id, TurnTransactionModel.session_id == session_id,
         TurnTransactionModel.idempotency_key == row.idempotency_key,
@@ -324,10 +417,7 @@ def _takeover_expired_claim(
         TurnTransactionModel.turn_no == row.turn_no,
         TurnTransactionModel.fencing_generation == row.fencing_generation,
         TurnTransactionModel.status == "pending", TurnTransactionModel.lease_expires_at <= current,
-    ).values(idempotency_key=idempotency_key, request_fingerprint=request_fingerprint,
-             turn_no=turn_no, fencing_generation=(row.fencing_generation or 0) + 1,
-             lease_expires_at=current + timedelta(seconds=LEASE_SECONDS), attempt_history_json=history,
-             started_at=current, aborted_at=None, error_json=None).execution_options(synchronize_session=False))
+    ).values(**takeover_values).execution_options(synchronize_session=False))
     if result.rowcount != 1:
         raise ClaimRejected("expired claim takeover CAS failed")
     db.expire(row)

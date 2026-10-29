@@ -37,7 +37,9 @@ class TestRuntimeEntrypoint:
         """Verify required API endpoints are registered."""
         from llm_rpg.main import app
 
-        routes = [route.path for route in app.routes]
+        # Newer FastAPI versions include non-route entries (e.g. _IncludedRouter)
+        # in app.routes; only enumerate objects that actually carry a path.
+        routes = [route.path for route in app.routes if hasattr(route, "path")]
 
         # Check for required endpoints
         assert any("/saves" in route for route in routes), "Missing /saves endpoint"

@@ -157,7 +157,11 @@ def test_trial_micro_config_golden_trace_a_and_unique_item() -> None:
         ("npc_arrived", "npc_b", 9),
     ]
     assert sequence[0][3]["expected_end_tick"] == 5
-    assert sequence[2][3] == {"item": "trial_token", "from": "location:trial_peak", "to": "character:npc_a"}
+    # Ownership/timing stay frozen; private event-time location is now explicit.
+    assert sequence[2][3] == {
+        "item": "trial_token", "from": "location:trial_peak", "to": "character:npc_a",
+        "location": "trial_peak",
+    }
     assert sequence[3][3]["reason"] == "already_taken"
     assert sequence[4][3]["reason"] == "not_owner"
     assert sequence[5][3]["kind"] == "trial_bell"

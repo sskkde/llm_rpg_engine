@@ -1,0 +1,27 @@
+initial_state:
+  player:
+    location_id: mountain_gate
+    alive: true
+  characters:
+    - id: senior_sister
+      location_id: scriptorium
+      alive: true
+    - id: rival
+      location_id: mountain_gate
+      alive: true
+  items:
+    - id: trial_token
+      owner: location:outer_plaza
+  routes:
+    - from: mountain_gate
+      to: outer_plaza
+      open: true
+    - from: outer_plaza
+      to: scriptorium
+      open: true
+    - from: outer_plaza
+      to: trial_peak
+      open: true
+  flags:
+    formation_anomaly: false
+    protection_granted: false

@@ -1,0 +1,362 @@
+{
+  "schema_version": 1,
+  "baseline_revision": "249b0c3ce4fdfb9d7c98fd0a4d50a406da25aa97",
+  "allowed_skips": [
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection aria attributes content has correct id and aria-labelledby"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection aria attributes generates unique ids when id is not provided"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection aria attributes has aria-controls pointing to content id"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection aria attributes has correct aria-expanded when collapsed"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection aria attributes has correct aria-expanded when expanded"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection aria attributes updates aria-expanded on toggle"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection chevron icons shows down chevron when collapsed"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection chevron icons shows up chevron when expanded"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection controlled mode calls onToggle when clicked in controlled mode"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection controlled mode calls onToggle with false when collapsing"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection controlled mode does not auto-toggle in controlled mode"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection controlled mode respects controlled open prop"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection controlled mode respects controlled open prop when false"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection default state defaults to collapsed when defaultOpen is not provided"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection default state renders with content hidden by default when defaultOpen is false"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection default state renders with content visible when defaultOpen is true"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection summary text does not render summary element when not provided"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection summary text renders ReactNode summary"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection summary text renders summary text when provided"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection toggle behavior collapses content when clicked while expanded"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection toggle behavior expands content when clicked while collapsed"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection toggle behavior toggles multiple times correctly"
+    },
+    {
+      "file": "frontend/__tests__/CollapsibleSection.test.tsx",
+      "fullName": "CollapsibleSection touch target has minimum 44px touch target on mobile"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs accessibility attributes sets aria-selected correctly on active and inactive tabs"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs accessibility attributes sets correct id and aria-controls on tabs"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs accessibility attributes sets correct id and aria-labelledby on tab panels"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs accessibility attributes sets tabIndex correctly (0 for active, -1 for inactive)"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs accessibility attributes updates aria-selected when tab changes"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs className passthrough preserves custom className on Tab"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs className passthrough preserves custom className on TabList"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs className passthrough preserves custom className on TabPanel"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs className passthrough preserves custom className on Tabs"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs click selection shows correct tab panel after multiple clicks"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs click selection switches tab on click"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs keyboard navigation moves to first tab with Home key"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs keyboard navigation moves to last tab with End key"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs keyboard navigation moves to next tab with ArrowRight"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs keyboard navigation moves to previous tab with ArrowLeft"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs keyboard navigation wraps to first tab with ArrowRight on last tab"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs keyboard navigation wraps to last tab with ArrowLeft on first tab"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs mobile overflow styles applies flex-none to tabs"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs mobile overflow styles applies overflow-x-auto and whitespace-nowrap to TabList"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs rendering renders all tabs"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs rendering renders tablist with correct role"
+    },
+    {
+      "file": "frontend/__tests__/Tabs.test.tsx",
+      "fullName": "Tabs rendering shows default tab panel content"
+    },
+    {
+      "file": "frontend/__tests__/admin/AdminSection.test.tsx",
+      "fullName": "Admin Dashboard renders admin page"
+    },
+    {
+      "file": "frontend/__tests__/admin/ContentPackValidationPanel.test.tsx",
+      "fullName": "ContentPackValidationPanel disables dry run and import buttons when validation fails"
+    },
+    {
+      "file": "frontend/__tests__/admin/ContentPackValidationPanel.test.tsx",
+      "fullName": "ContentPackValidationPanel imports content pack after confirmation"
+    },
+    {
+      "file": "frontend/__tests__/admin/ContentPackValidationPanel.test.tsx",
+      "fullName": "ContentPackValidationPanel performs dry run import"
+    },
+    {
+      "file": "frontend/__tests__/admin/ContentPackValidationPanel.test.tsx",
+      "fullName": "ContentPackValidationPanel renders validation panel"
+    },
+    {
+      "file": "frontend/__tests__/admin/ContentPackValidationPanel.test.tsx",
+      "fullName": "ContentPackValidationPanel shows import confirmation dialog"
+    },
+    {
+      "file": "frontend/__tests__/admin/ContentPackValidationPanel.test.tsx",
+      "fullName": "ContentPackValidationPanel shows path required error"
+    },
+    {
+      "file": "frontend/__tests__/admin/ContentPackValidationPanel.test.tsx",
+      "fullName": "ContentPackValidationPanel shows validation errors"
+    },
+    {
+      "file": "frontend/__tests__/admin/ContentPackValidationPanel.test.tsx",
+      "fullName": "ContentPackValidationPanel validates content pack"
+    },
+    {
+      "file": "frontend/__tests__/admin/FactionEditor.test.tsx",
+      "fullName": "FactionEditor creates a new faction"
+    },
+    {
+      "file": "frontend/__tests__/admin/FactionEditor.test.tsx",
+      "fullName": "FactionEditor deletes a faction"
+    },
+    {
+      "file": "frontend/__tests__/admin/FactionEditor.test.tsx",
+      "fullName": "FactionEditor opens create form when create button is clicked"
+    },
+    {
+      "file": "frontend/__tests__/admin/FactionEditor.test.tsx",
+      "fullName": "FactionEditor renders faction list"
+    },
+    {
+      "file": "frontend/__tests__/admin/FactionEditor.test.tsx",
+      "fullName": "FactionEditor shows create button"
+    },
+    {
+      "file": "frontend/__tests__/admin/FactionEditor.test.tsx",
+      "fullName": "FactionEditor shows delete confirmation"
+    },
+    {
+      "file": "frontend/__tests__/admin/FactionEditor.test.tsx",
+      "fullName": "FactionEditor shows edit form when edit button is clicked"
+    },
+    {
+      "file": "frontend/__tests__/admin/FactionEditor.test.tsx",
+      "fullName": "FactionEditor shows no factions message when list is empty"
+    },
+    {
+      "file": "frontend/__tests__/admin/FactionEditor.test.tsx",
+      "fullName": "FactionEditor updates a faction"
+    },
+    {
+      "file": "frontend/__tests__/admin/PlotBeatEditor.test.tsx",
+      "fullName": "PlotBeatEditor creates a new plot beat"
+    },
+    {
+      "file": "frontend/__tests__/admin/PlotBeatEditor.test.tsx",
+      "fullName": "PlotBeatEditor deletes a plot beat"
+    },
+    {
+      "file": "frontend/__tests__/admin/PlotBeatEditor.test.tsx",
+      "fullName": "PlotBeatEditor opens create form when create button is clicked"
+    },
+    {
+      "file": "frontend/__tests__/admin/PlotBeatEditor.test.tsx",
+      "fullName": "PlotBeatEditor renders plot beat list"
+    },
+    {
+      "file": "frontend/__tests__/admin/PlotBeatEditor.test.tsx",
+      "fullName": "PlotBeatEditor shows create button"
+    },
+    {
+      "file": "frontend/__tests__/admin/PlotBeatEditor.test.tsx",
+      "fullName": "PlotBeatEditor shows delete confirmation"
+    },
+    {
+      "file": "frontend/__tests__/admin/PlotBeatEditor.test.tsx",
+      "fullName": "PlotBeatEditor shows edit form when edit button is clicked"
+    },
+    {
+      "file": "frontend/__tests__/admin/PlotBeatEditor.test.tsx",
+      "fullName": "PlotBeatEditor shows no plot beats message when list is empty"
+    },
+    {
+      "file": "frontend/__tests__/admin/PlotBeatEditor.test.tsx",
+      "fullName": "PlotBeatEditor updates a plot beat"
+    },
+    {
+      "file": "frontend/__tests__/admin/SystemSettingsPanel.test.tsx",
+      "fullName": "SystemSettingsPanel can choose custom provider mode"
+    },
+    {
+      "file": "frontend/__tests__/admin/SystemSettingsPanel.test.tsx",
+      "fullName": "SystemSettingsPanel can edit custom endpoint URL"
+    },
+    {
+      "file": "frontend/__tests__/admin/SystemSettingsPanel.test.tsx",
+      "fullName": "SystemSettingsPanel can set custom API key"
+    },
+    {
+      "file": "frontend/__tests__/admin/SystemSettingsPanel.test.tsx",
+      "fullName": "SystemSettingsPanel does not display plaintext configured key"
+    },
+    {
+      "file": "frontend/__tests__/admin/SystemSettingsPanel.test.tsx",
+      "fullName": "SystemSettingsPanel renders custom API key section with configured status"
+    },
+    {
+      "file": "frontend/__tests__/admin/SystemSettingsPanel.test.tsx",
+      "fullName": "SystemSettingsPanel renders custom endpoint URL input"
+    },
+    {
+      "file": "frontend/__tests__/admin/SystemSettingsPanel.test.tsx",
+      "fullName": "SystemSettingsPanel renders custom option in provider dropdown"
+    },
+    {
+      "file": "frontend/__tests__/admin/SystemSettingsPanel.test.tsx",
+      "fullName": "SystemSettingsPanel resets custom secret action to keep after successful save"
+    },
+    {
+      "file": "frontend/__tests__/admin/SystemSettingsPanel.test.tsx",
+      "fullName": "SystemSettingsPanel saves settings with custom provider, URL, and key"
+    },
+    {
+      "file": "frontend/__tests__/combat/CombatParticipantCard.test.tsx",
+      "fullName": "CombatParticipantCard calls onSelect when clicked"
+    },
+    {
+      "file": "frontend/__tests__/combat/CombatParticipantCard.test.tsx",
+      "fullName": "CombatParticipantCard renders participant name and HP"
+    },
+    {
+      "file": "frontend/__tests__/combat/CombatParticipantCard.test.tsx",
+      "fullName": "CombatParticipantCard shows defeated badge when defeated"
+    },
+    {
+      "file": "frontend/__tests__/combat/CombatParticipantCard.test.tsx",
+      "fullName": "CombatParticipantCard shows player badge for player"
+    },
+    {
+      "file": "frontend/__tests__/game/GameSessionPage.test.tsx",
+      "fullName": "GameSessionPage - adventure log loading restores initial scene narration from adventure log"
+    },
+    {
+      "file": "frontend/__tests__/game/GameSessionPage.test.tsx",
+      "fullName": "GameSessionPage - adventure log loading restores latest persisted turn narration"
+    },
+    {
+      "file": "frontend/__tests__/game/GameSessionPage.test.tsx",
+      "fullName": "GameSessionPage - adventure log loading shows clicked log entry narration in the narration panel"
+    },
+    {
+      "file": "frontend/__tests__/game/GameSessionPage.test.tsx",
+      "fullName": "GameSessionPage - adventure log loading uses structured recommended actions from the latest log entry"
+    }
+  ]
+}

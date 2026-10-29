@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from contextvars import copy_context
 import time
 from typing import Callable, Optional
 
@@ -30,8 +31,27 @@ from .turn_claim import (
 logger = logging.getLogger(__name__)
 
 DEFAULT_TURN_BUDGET_SECONDS = float(os.getenv("TURN_TOTAL_BUDGET_SECONDS", "600"))
+# New-profile (engine rules 2) budgets: the unified admission-clock deadlines are
+# 90s to fact commit, 110s presentation target, 115s response reserve. They are
+# separate from the legacy 600s total budget, which old profiles keep.
+CONTENT_TURN_BUDGET_SECONDS = float(os.getenv("TURN_CONTENT_BUDGET_SECONDS", "115"))
+CONTENT_FACT_DEADLINE_SECONDS = float(os.getenv("TURN_FACT_DEADLINE_SECONDS", "90"))
 DEFAULT_HEARTBEAT_STOP_TIMEOUT_SECONDS = 10.0
 DEFAULT_MAX_CONSECUTIVE_FAILURES = 3
+
+
+def turn_budget_seconds_for(engine_rules_version: int | None) -> float:
+    """Response budget by profile: rules 2 uses the 115s unified deadline."""
+    if engine_rules_version is not None and engine_rules_version >= 2:
+        return CONTENT_TURN_BUDGET_SECONDS
+    return DEFAULT_TURN_BUDGET_SECONDS
+
+
+def fact_deadline_seconds_for(engine_rules_version: int | None) -> float | None:
+    """Fact-commit deadline by profile: rules 2 gets admission-time + 90s."""
+    if engine_rules_version is not None and engine_rules_version >= 2:
+        return CONTENT_FACT_DEADLINE_SECONDS
+    return None
 
 
 class TurnBudget:
@@ -104,8 +124,9 @@ class ClaimHeartbeat:
             if self._thread is not None:
                 return
             try:
+                context = copy_context()
                 thread = threading.Thread(
-                    target=self._run, name="turn-claim-heartbeat", daemon=True
+                    target=lambda: context.run(self._run), name="turn-claim-heartbeat", daemon=True
                 )
                 thread.start()
             except Exception:

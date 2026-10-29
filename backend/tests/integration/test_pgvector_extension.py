@@ -1,17 +1,56 @@
-import pytest
 import os
+import re
 import uuid
-from typing import Optional
+
+import pytest
+from sqlalchemy.engine import make_url
 
 pytestmark = pytest.mark.integration
 
 
+def _phase1_database_url():
+    """Read and strictly validate the dedicated PHASE1 PostgreSQL target."""
+    required = os.getenv("PHASE1_REQUIRE_POSTGRES") == "1"
+    raw_url = os.getenv("PHASE1_TEST_DATABASE_URL")
+    if not raw_url:
+        if required:
+            pytest.fail("PHASE1_REQUIRE_POSTGRES=1 requires PHASE1_TEST_DATABASE_URL", pytrace=False)
+        pytest.skip("pgvector tests require PHASE1_TEST_DATABASE_URL")
+
+    try:
+        database_url = make_url(raw_url)
+    except Exception:
+        pytest.fail("PHASE1_TEST_DATABASE_URL must be a valid SQLAlchemy URL", pytrace=False)
+
+    if database_url.get_backend_name() != "postgresql":
+        pytest.fail("PHASE1_TEST_DATABASE_URL must use PostgreSQL", pytrace=False)
+    if database_url.drivername != "postgresql+psycopg2":
+        pytest.fail("PHASE1_TEST_DATABASE_URL must explicitly use psycopg2", pytrace=False)
+    if (database_url.host or "").lower() not in {"127.0.0.1", "localhost", "::1"}:
+        pytest.fail("PHASE1_TEST_DATABASE_URL must target loopback", pytrace=False)
+    if database_url.port != 55432:
+        pytest.fail("PHASE1_TEST_DATABASE_URL must target port 55432", pytrace=False)
+    database_name = database_url.database or ""
+    if database_name != "phase1_test" and not re.fullmatch(r"mvp_e2e_test_[0-9a-f]{32}", database_name):
+        pytest.fail("PHASE1_TEST_DATABASE_URL must target phase1_test or an owned isolated MVP E2E test database", pytrace=False)
+    return database_url
+
+
+def _psycopg2_dsn(database_url):
+    """Render a psycopg2-compatible DSN without logging its credentials."""
+    return database_url.set(drivername="postgresql").render_as_string(hide_password=False)
+
+
 def is_postgres_available() -> bool:
+    if not os.getenv("PHASE1_TEST_DATABASE_URL"):
+        if os.getenv("PHASE1_REQUIRE_POSTGRES") == "1":
+            pytest.fail("PHASE1_REQUIRE_POSTGRES=1 requires PHASE1_TEST_DATABASE_URL", pytrace=False)
+        return False
+    database_url = _phase1_database_url()
     try:
         import psycopg2
-        database_url = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/llm_rpg")
-        conn = psycopg2.connect(database_url)
-        conn.close()
+        connection = psycopg2.connect(_psycopg2_dsn(database_url))
+        connection.close()
         return True
     except Exception:
         return False
@@ -19,38 +58,80 @@ def is_postgres_available() -> bool:
 
 @pytest.fixture(scope="module")
 def postgres_skip():
+    required = os.getenv("PHASE1_REQUIRE_POSTGRES") == "1"
+    base_url = _phase1_database_url()
     if not is_postgres_available():
-        pytest.skip("PostgreSQL not available - skipping pgvector tests")
+        if required:
+            pytest.fail("PHASE1_TEST_DATABASE_URL is unreachable or psycopg2 is unavailable", pytrace=False)
+        pytest.skip("PHASE1 PostgreSQL test database is unavailable")
+
+    from sqlalchemy import create_engine, text
+
+    database_name = f"mvp_vector_test_{uuid.uuid4().hex}"
+    admin_engine = create_engine(base_url, echo=False)
+    test_engine = None
+    database_created = False
+    test_url = base_url.set(database=database_name)
+    try:
+        try:
+            with admin_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+                connection.execute(text(f'CREATE DATABASE "{database_name}"'))
+            database_created = True
+        except Exception:
+            pytest.fail("Could not create an isolated PHASE1 pgvector test database", pytrace=False)
+
+        test_engine = create_engine(test_url, echo=False)
+        extension_available = False
+        try:
+            with test_engine.begin() as connection:
+                connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+            with test_engine.connect() as connection:
+                extension_available = bool(connection.execute(text(
+                    "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector')"
+                )).scalar())
+        except Exception:
+            pytest.fail(
+                "Could not create or verify pgvector extension in the isolated PHASE1 test database",
+                pytrace=False,
+            )
+        if not extension_available:
+            pytest.fail("pgvector extension is unavailable in the isolated PHASE1 test database", pytrace=False)
+
+        try:
+            from llm_rpg.storage.database import Base
+            Base.metadata.create_all(bind=test_engine)
+        except Exception:
+            pytest.fail("Could not create metadata in the isolated PHASE1 test database", pytrace=False)
+
+        yield test_url
+    finally:
+        if test_engine is not None:
+            test_engine.dispose()
+        if database_created:
+            with admin_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
+                connection.execute(text(f'DROP DATABASE IF EXISTS "{database_name}" WITH (FORCE)'))
+        admin_engine.dispose()
 
 
 @pytest.fixture
 def pgvector_db(postgres_skip):
-    from sqlalchemy import create_engine, text
-    from sqlalchemy.orm import sessionmaker, Session
-    from llm_rpg.storage.database import Base
-    
-    database_url = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/llm_rpg")
-    engine = create_engine(database_url, echo=False)
-    
-    with engine.connect() as conn:
-        conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-        conn.commit()
-    
-    Base.metadata.create_all(bind=engine)
-    SessionLocal = sessionmaker(bind=engine)
-    session = SessionLocal()
-    
-    yield session
-    
-    session.close()
-    Base.metadata.drop_all(bind=engine)
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    engine = create_engine(postgres_skip, echo=False)
+    session = sessionmaker(bind=engine)()
+    try:
+        yield session
+    finally:
+        session.close()
+        engine.dispose()
 
 
 @pytest.mark.pgvector
 class TestPgvectorExtension:
     def test_pgvector_extension_available(self, postgres_skip):
         import psycopg2
-        database_url = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/llm_rpg")
+        database_url = _psycopg2_dsn(postgres_skip)
         conn = psycopg2.connect(database_url)
         cur = conn.cursor()
         cur.execute("SELECT * FROM pg_extension WHERE extname = 'vector'")
@@ -58,15 +139,13 @@ class TestPgvectorExtension:
         cur.close()
         conn.close()
         
-        if result is None:
-            pytest.skip("pgvector extension not installed in PostgreSQL")
         assert result is not None
 
     def test_vector_type_operations(self, postgres_skip):
         import psycopg2
         from pgvector.psycopg2 import register_vector
         
-        database_url = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/llm_rpg")
+        database_url = _psycopg2_dsn(postgres_skip)
         conn = psycopg2.connect(database_url)
         register_vector(conn)
         
@@ -96,7 +175,7 @@ class TestPgvectorExtension:
         import psycopg2
         from pgvector.psycopg2 import register_vector
         
-        database_url = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/llm_rpg")
+        database_url = _psycopg2_dsn(postgres_skip)
         conn = psycopg2.connect(database_url)
         register_vector(conn)
         
@@ -125,7 +204,7 @@ class TestPgvectorExtension:
     def test_vector_index_creation(self, postgres_skip):
         import psycopg2
         
-        database_url = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/llm_rpg")
+        database_url = _psycopg2_dsn(postgres_skip)
         conn = psycopg2.connect(database_url)
         cur = conn.cursor()
         cur.execute("CREATE EXTENSION IF NOT EXISTS vector")
@@ -252,8 +331,7 @@ class TestPgvectorWithSQLAlchemy:
         from sqlalchemy.orm import declarative_base, Session
         from sqlalchemy.dialects.postgresql import ARRAY, FLOAT
         
-        database_url = os.getenv("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/llm_rpg")
-        engine = create_engine(database_url)
+        engine = create_engine(postgres_skip)
         Base = declarative_base()
         
         class TestEmbedding(Base):
@@ -277,5 +355,3 @@ class TestPgvectorWithSQLAlchemy:
             assert fetched is not None
             assert fetched.embedding is not None
             assert len(fetched.embedding) == 5
-        
-        Base.metadata.drop_all(engine)

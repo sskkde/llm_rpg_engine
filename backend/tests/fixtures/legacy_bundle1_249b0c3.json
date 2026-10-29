@@ -1,0 +1,1107 @@
+{
+  "reference_commit": "249b0c3ce4fdfb9d7c98fd0a4d50a406da25aa97",
+  "artifacts": {
+    "trial_micro_config": {
+      "source_hash": "46e33cc2cacb42fc434314985265ed1d775a0432a4cd3694664ed60be5d0426d",
+      "runtime_hash": "e794a94d4d31abaad73083e54ac4cfee34df4753e76d2698565fdb6e95c42375",
+      "bundle_schema_version": 1,
+      "engine_rules_version": 1,
+      "canonical_bundle_sha256": "316d361ded761c9932e579e289a61814b40e2f294239acd7f32613c3d1ca1808",
+      "runtime_bundle": {
+        "_source": {
+          "source_hash": "46e33cc2cacb42fc434314985265ed1d775a0432a4cd3694664ed60be5d0426d"
+        },
+        "characters": [
+          {
+            "alive": true,
+            "description": "外门执事弟子，行动果断，先取为快。",
+            "enabled": true,
+            "id": "npc_a",
+            "initial_location_id": "plaza",
+            "name": "甲师兄",
+            "personality": "行动果断，先取为快。",
+            "public_identity": "外门执事弟子",
+            "tags": [
+              "outer_disciple"
+            ]
+          },
+          {
+            "alive": true,
+            "description": "外门新入弟子，谨慎，但总慢人一步。",
+            "enabled": true,
+            "id": "npc_b",
+            "initial_location_id": "trial_peak",
+            "name": "乙师弟",
+            "personality": "谨慎，但总慢人一步。",
+            "public_identity": "外门新入弟子",
+            "tags": [
+              "outer_disciple"
+            ]
+          }
+        ],
+        "factions": [],
+        "goals": [],
+        "initial_state": {
+          "characters": [
+            {
+              "alive": true,
+              "id": "npc_a",
+              "location_id": "plaza"
+            },
+            {
+              "alive": true,
+              "id": "npc_b",
+              "location_id": "trial_peak"
+            }
+          ],
+          "flags": {
+            "npc_b_used_token": false,
+            "trial_interrupt_fired": false
+          },
+          "items": [
+            {
+              "id": "trial_token",
+              "owner": "location:trial_peak"
+            }
+          ],
+          "player": {
+            "alive": true,
+            "location_id": "mountain_gate"
+          },
+          "routes": [
+            {
+              "from": "mountain_gate",
+              "open": true,
+              "to": "plaza"
+            },
+            {
+              "from": "plaza",
+              "open": true,
+              "to": "mountain_gate"
+            },
+            {
+              "from": "plaza",
+              "open": true,
+              "to": "trial_peak"
+            },
+            {
+              "from": "trial_peak",
+              "open": true,
+              "to": "plaza"
+            }
+          ],
+          "schedules": []
+        },
+        "items": [
+          {
+            "description": "试炼峰阵法中唯一的令牌，先到先得。",
+            "enabled": true,
+            "id": "trial_token",
+            "item_type": "quest",
+            "name": "试炼令牌",
+            "quantity": 1,
+            "tags": [
+              "quest"
+            ]
+          }
+        ],
+        "knowledge_rules": [
+          {
+            "id": "item_acquired_actor",
+            "memory_kind": "action",
+            "observers": "actor",
+            "source_event_types": [
+              "item_acquired"
+            ],
+            "template": "我取得了{item}。",
+            "visibility": "npc_private"
+          },
+          {
+            "id": "item_take_failed_actor",
+            "memory_kind": "observation",
+            "observers": "actor",
+            "source_event_types": [
+              "item_take_failed"
+            ],
+            "template": "我想取{item}，但已经晚了。",
+            "visibility": "npc_private"
+          },
+          {
+            "id": "item_use_failed_actor",
+            "memory_kind": "observation",
+            "observers": "actor",
+            "source_event_types": [
+              "item_use_failed"
+            ],
+            "template": "我想使用{item}，但它不属于我。",
+            "visibility": "npc_private"
+          },
+          {
+            "id": "travel_arrived_actor",
+            "memory_kind": "action",
+            "observers": "actor",
+            "source_event_types": [
+              "npc_arrived"
+            ],
+            "template": "我抵达了{location}。",
+            "visibility": "npc_private"
+          },
+          {
+            "id": "travel_started_actor",
+            "memory_kind": "action",
+            "observers": "actor",
+            "source_event_types": [
+              "npc_travel_started"
+            ],
+            "template": "我自{location}出发前往{target}。",
+            "visibility": "npc_private"
+          },
+          {
+            "id": "world_interrupt_all_alive",
+            "memory_kind": "observation",
+            "observers": "all_alive",
+            "source_event_types": [
+              "world_interrupt"
+            ],
+            "template": "试炼钟声响起，峰顶阵法出现扰动。",
+            "visibility": "npc_private"
+          }
+        ],
+        "locations": [
+          {
+            "access_rules": {
+              "always_accessible": true
+            },
+            "description": "宗门外门入口，石阶向上通往广场。",
+            "enabled": true,
+            "id": "mountain_gate",
+            "name": "山门",
+            "parent_id": null,
+            "tags": [
+              "safe"
+            ]
+          },
+          {
+            "access_rules": {
+              "always_accessible": true
+            },
+            "description": "外门弟子聚集的广场，可远望试炼峰。",
+            "enabled": true,
+            "id": "plaza",
+            "name": "广场",
+            "parent_id": "mountain_gate",
+            "tags": [
+              "safe"
+            ]
+          },
+          {
+            "access_rules": {
+              "always_accessible": true
+            },
+            "description": "峰顶设有试炼阵法，令牌原本置于此处。",
+            "enabled": true,
+            "id": "trial_peak",
+            "name": "试炼峰",
+            "parent_id": "plaza",
+            "tags": [
+              "safe"
+            ]
+          }
+        ],
+        "plot_beats": [],
+        "quests": [],
+        "recipes": [],
+        "routes": [
+          {
+            "bidirectional": false,
+            "from": "mountain_gate",
+            "open": true,
+            "to": "plaza",
+            "travel_ticks": 3
+          },
+          {
+            "bidirectional": false,
+            "from": "plaza",
+            "open": true,
+            "to": "mountain_gate",
+            "travel_ticks": 3
+          },
+          {
+            "bidirectional": false,
+            "from": "plaza",
+            "open": true,
+            "to": "trial_peak",
+            "travel_ticks": 3
+          },
+          {
+            "bidirectional": false,
+            "from": "trial_peak",
+            "open": true,
+            "to": "plaza",
+            "travel_ticks": 3
+          }
+        ],
+        "rules": [
+          {
+            "condition": {
+              "all": [
+                {
+                  "actor": "npc_a",
+                  "type": "actor_alive"
+                },
+                {
+                  "actor": "npc_a",
+                  "location": "trial_peak",
+                  "type": "actor_at_location"
+                },
+                {
+                  "item": "trial_token",
+                  "owner": "location:trial_peak",
+                  "type": "item_owner_is"
+                }
+              ]
+            },
+            "description": "+5 物品阶段甲师兄取走试炼峰上的令牌。",
+            "effects": [
+              {
+                "item": "trial_token",
+                "to": "character:npc_a",
+                "type": "item_transfer"
+              }
+            ],
+            "enabled": true,
+            "fire_policy": {
+              "mode": "once_per_instance"
+            },
+            "id": "item_contest_a",
+            "name": "甲师兄取令牌",
+            "priority": 55,
+            "tags": [],
+            "trigger": {
+              "due_tick": 5,
+              "phase": "item",
+              "type": "on_time_crossed"
+            }
+          },
+          {
+            "condition": {
+              "all": [
+                {
+                  "actor": "npc_b",
+                  "type": "actor_alive"
+                },
+                {
+                  "actor": "npc_b",
+                  "location": "trial_peak",
+                  "type": "actor_at_location"
+                }
+              ]
+            },
+            "description": "+5 同刻乙师弟也来取，但令牌已被甲师兄取走，必须明确失败且不复制实例。",
+            "effects": [
+              {
+                "item": "trial_token",
+                "to": "character:npc_b",
+                "type": "item_transfer"
+              }
+            ],
+            "enabled": true,
+            "fire_policy": {
+              "mode": "once_per_instance"
+            },
+            "id": "item_contest_b",
+            "name": "乙师弟抢令牌",
+            "priority": 55,
+            "tags": [],
+            "trigger": {
+              "due_tick": 5,
+              "phase": "item",
+              "type": "on_time_crossed"
+            }
+          },
+          {
+            "condition": {
+              "all": [
+                {
+                  "actor": "npc_a",
+                  "type": "actor_alive"
+                },
+                {
+                  "actor": "npc_a",
+                  "location": "plaza",
+                  "type": "actor_at_location"
+                },
+                {
+                  "from": "plaza",
+                  "to": "trial_peak",
+                  "type": "route_open"
+                }
+              ]
+            },
+            "description": "+2 甲师兄自广场出发前往试炼峰，预计 +5 抵达。",
+            "effects": [
+              {
+                "action": "move",
+                "actor": "npc_a",
+                "target": "trial_peak",
+                "ticks": 3,
+                "type": "npc_action_start"
+              }
+            ],
+            "enabled": true,
+            "fire_policy": {
+              "mode": "once_per_instance"
+            },
+            "id": "npc_a_depart",
+            "name": "甲师兄动身",
+            "priority": 60,
+            "tags": [],
+            "trigger": {
+              "due_tick": 2,
+              "phase": "environment",
+              "type": "on_time_crossed"
+            }
+          },
+          {
+            "condition": {
+              "all": [
+                {
+                  "actor": "npc_b",
+                  "type": "actor_alive"
+                },
+                {
+                  "actor": "npc_b",
+                  "location": "trial_peak",
+                  "type": "actor_at_location"
+                },
+                {
+                  "from": "trial_peak",
+                  "to": "plaza",
+                  "type": "route_open"
+                }
+              ]
+            },
+            "description": "+8 乙师弟自试炼峰出发返回广场，预计 +9 抵达。",
+            "effects": [
+              {
+                "action": "move",
+                "actor": "npc_b",
+                "target": "plaza",
+                "ticks": 1,
+                "type": "npc_action_start"
+              }
+            ],
+            "enabled": true,
+            "fire_policy": {
+              "mode": "once_per_instance"
+            },
+            "id": "npc_b_depart",
+            "name": "乙师弟下山",
+            "priority": 40,
+            "tags": [],
+            "trigger": {
+              "due_tick": 8,
+              "phase": "npc_move",
+              "type": "on_time_crossed"
+            }
+          },
+          {
+            "condition": {
+              "all": [
+                {
+                  "actor": "npc_b",
+                  "type": "actor_alive"
+                },
+                {
+                  "item": "trial_token",
+                  "owner": "character:npc_a",
+                  "type": "item_owner_is"
+                }
+              ]
+            },
+            "description": "+6 乙师弟试图使用并不属于他的令牌，得到明确的无效果失败。",
+            "effects": [
+              {
+                "actor": "npc_b",
+                "item": "trial_token",
+                "type": "item_use"
+              }
+            ],
+            "enabled": true,
+            "fire_policy": {
+              "mode": "once_per_instance"
+            },
+            "id": "npc_b_use_token",
+            "name": "乙师弟试用令牌",
+            "priority": 50,
+            "tags": [],
+            "trigger": {
+              "due_tick": 6,
+              "phase": "item",
+              "type": "on_time_crossed"
+            }
+          },
+          {
+            "condition": {
+              "all": [
+                {
+                  "key": "trial_interrupt_fired",
+                  "type": "flag_equals",
+                  "value": false
+                }
+              ]
+            },
+            "description": "+7 峰顶钟声与阵法扰动，可感知中断，实际截断玩家持续动作。",
+            "effects": [
+              {
+                "kind": "trial_bell",
+                "message": "试炼钟声自峰顶传来，阵法微微扰动。",
+                "type": "interrupt"
+              },
+              {
+                "key": "trial_interrupt_fired",
+                "type": "flag_set",
+                "value": true
+              }
+            ],
+            "enabled": true,
+            "fire_policy": {
+              "mode": "once_per_instance"
+            },
+            "id": "trial_bell",
+            "name": "试炼钟声",
+            "priority": 70,
+            "tags": [],
+            "trigger": {
+              "due_tick": 7,
+              "phase": "environment",
+              "type": "on_time_crossed"
+            }
+          }
+        ],
+        "schedules": [],
+        "world": {
+          "description": "山门、广场与试炼峰之间的一小段真实时间，只有一枚令牌。",
+          "enabled": true,
+          "genre": "xianxia",
+          "id": "trial_micro",
+          "lore_summary": "试炼峰前的一小段真实时间：山门、广场与试炼峰之间，只有一枚令牌。",
+          "name": "试炼峰时间纵切片",
+          "start_hour": 8,
+          "start_minute": 0,
+          "start_tick": 0,
+          "status": "active",
+          "tags": [
+            "trial",
+            "xianxia"
+          ],
+          "theme": "cultivation_trial"
+        }
+      },
+      "ref_map": {
+        "trial_micro_config/item_acquired_actor": "7b2adce8-2f0a-5a68-92a2-eca58d13c971",
+        "trial_micro_config/item_contest_a": "ee6f5083-1044-54c1-8f63-d630675e791c",
+        "trial_micro_config/item_contest_b": "8cbbdf31-32ea-5a04-b6e5-6c24e62b1d26",
+        "trial_micro_config/item_take_failed_actor": "476ee00b-019c-545a-a46a-5188a1b08dbc",
+        "trial_micro_config/item_use_failed_actor": "d15df2a4-d380-5eda-8be3-25c02b06b239",
+        "trial_micro_config/mountain_gate": "be979630-e219-5884-897d-8bd9211c29ad",
+        "trial_micro_config/npc_a": "8783bafd-6f9d-509f-babe-23f7a199db1a",
+        "trial_micro_config/npc_a_depart": "5eade319-2ab0-5afc-be3f-ce33ead328af",
+        "trial_micro_config/npc_b": "33c587df-e883-5e2a-b690-c3999f0abac9",
+        "trial_micro_config/npc_b_depart": "7ccda210-13f3-5030-bc64-ace00f606659",
+        "trial_micro_config/npc_b_use_token": "8dc4cc1e-3249-52a6-82fd-f1d6bcba8c99",
+        "trial_micro_config/plaza": "2f79dce0-a069-5a4c-9ca5-2014fdf54480",
+        "trial_micro_config/travel_arrived_actor": "92940eef-6e01-566c-ae73-ff139d5e493e",
+        "trial_micro_config/travel_started_actor": "44d4691b-543b-5493-8187-67933180d384",
+        "trial_micro_config/trial_bell": "7b89e718-835a-5866-bc8a-d14c4ead63bf",
+        "trial_micro_config/trial_micro": "53fc3ae0-24ae-52db-bca9-99c4008ccdda",
+        "trial_micro_config/trial_peak": "4ac81ac5-7a32-5b68-9ee1-a626c0d79bd1",
+        "trial_micro_config/trial_token": "996305cd-5fae-51e7-8e5b-787a89b41613",
+        "trial_micro_config/world_interrupt_all_alive": "99dbcf14-805c-56d8-b687-ce7b0d6738ec"
+      }
+    },
+    "misty_ford": {
+      "source_hash": "14fb51a1a4ab37d31bbe6bfb9229047b0ee7499b13910c0608c8248391c02581",
+      "runtime_hash": "2401b03a127d48627130dce55c232e9df7a887129068aa7355bda41c7dc3eaab",
+      "bundle_schema_version": 1,
+      "engine_rules_version": 1,
+      "canonical_bundle_sha256": "26430ced6c266beb5057dc672772b14957c8981a87829896ee714a76ac9b7b40",
+      "runtime_bundle": {
+        "_source": {
+          "source_hash": "14fb51a1a4ab37d31bbe6bfb9229047b0ee7499b13910c0608c8248391c02581"
+        },
+        "characters": [
+          {
+            "alive": true,
+            "description": "守着东岸桥头的老渡守，职责是把行人送过桥。",
+            "enabled": true,
+            "id": "ferryman",
+            "initial_location_id": "east_bank",
+            "name": "渡守",
+            "personality": "沉默守职，桥不通就守在桥头。",
+            "public_identity": "雾渡渡守",
+            "tags": [
+              "ferry",
+              "major"
+            ]
+          },
+          {
+            "alive": true,
+            "description": "在守望屋整理药篓的采药人，不关心桥路。",
+            "enabled": true,
+            "id": "herbalist",
+            "initial_location_id": "watch_house",
+            "name": "采药人",
+            "personality": "只在意自己的药材。",
+            "public_identity": "采药人",
+            "tags": [
+              "civilian"
+            ]
+          }
+        ],
+        "factions": [],
+        "goals": [
+          {
+            "character_id": "ferryman",
+            "completion": {
+              "all": [
+                {
+                  "actor": "ferryman",
+                  "location": "west_bank",
+                  "type": "actor_at_location"
+                }
+              ]
+            },
+            "description": "把行人送过桥：渡守自己先过桥查看桥况。",
+            "id": "cross_bridge",
+            "initial_status": "active",
+            "preconditions": {
+              "all": [
+                {
+                  "actor": "ferryman",
+                  "type": "actor_alive"
+                },
+                {
+                  "from": "east_bank",
+                  "to": "west_bank",
+                  "type": "route_open"
+                }
+              ]
+            },
+            "priority": 80,
+            "recipe": "cross_bridge_recipe"
+          },
+          {
+            "character_id": "herbalist",
+            "completion": null,
+            "description": "采药人在守望屋整理药篓，不参与桥路事务。",
+            "id": "gather_herbs",
+            "initial_status": "active",
+            "preconditions": {
+              "all": [
+                {
+                  "actor": "herbalist",
+                  "type": "actor_alive"
+                }
+              ]
+            },
+            "priority": 30,
+            "recipe": "gather_herbs_recipe"
+          },
+          {
+            "character_id": "ferryman",
+            "completion": null,
+            "description": "桥不通时守在桥头等待，这是渡守的 fallback。",
+            "id": "guard_bridge",
+            "initial_status": "inactive",
+            "preconditions": {
+              "all": [
+                {
+                  "actor": "ferryman",
+                  "type": "actor_alive"
+                }
+              ]
+            },
+            "priority": 40,
+            "recipe": "guard_bridge_recipe"
+          }
+        ],
+        "initial_state": {
+          "characters": [
+            {
+              "alive": true,
+              "id": "ferryman",
+              "location_id": "east_bank"
+            },
+            {
+              "alive": true,
+              "id": "herbalist",
+              "location_id": "watch_house"
+            }
+          ],
+          "flags": {
+            "bridge_closed_once": false,
+            "bridge_reopened": false
+          },
+          "items": [
+            {
+              "id": "herb_bundle",
+              "owner": "character:herbalist"
+            },
+            {
+              "id": "lantern",
+              "owner": "location:watch_house"
+            }
+          ],
+          "player": {
+            "alive": true,
+            "location_id": "east_bank"
+          },
+          "routes": [
+            {
+              "from": "bridge",
+              "open": true,
+              "to": "east_bank"
+            },
+            {
+              "from": "east_bank",
+              "open": true,
+              "to": "bridge"
+            },
+            {
+              "from": "east_bank",
+              "open": true,
+              "to": "watch_house"
+            },
+            {
+              "from": "east_bank",
+              "open": true,
+              "to": "west_bank"
+            },
+            {
+              "from": "watch_house",
+              "open": true,
+              "to": "east_bank"
+            }
+          ],
+          "schedules": []
+        },
+        "items": [
+          {
+            "description": "采药人随身背着的药篓，里面是刚采的草药。",
+            "enabled": true,
+            "id": "herb_bundle",
+            "item_type": "container",
+            "name": "药篓",
+            "quantity": 1,
+            "tags": [
+              "container"
+            ]
+          },
+          {
+            "description": "守望屋门口挂着的旧灯笼，渡守夜间靠它照桥。",
+            "enabled": true,
+            "id": "lantern",
+            "item_type": "tool",
+            "name": "桥头灯笼",
+            "quantity": 1,
+            "tags": [
+              "tool"
+            ]
+          }
+        ],
+        "knowledge_rules": [
+          {
+            "id": "item_acquired_actor",
+            "memory_kind": "action",
+            "observers": "actor",
+            "source_event_types": [
+              "item_acquired"
+            ],
+            "template": "我收起了{item}。",
+            "visibility": "npc_private"
+          },
+          {
+            "id": "plan_achieved_actor",
+            "memory_kind": "action",
+            "observers": "actor",
+            "source_event_types": [
+              "plan_achieved"
+            ],
+            "template": "我做到了。",
+            "visibility": "npc_private"
+          },
+          {
+            "id": "plan_selected_actor",
+            "memory_kind": "action",
+            "observers": "actor",
+            "source_event_types": [
+              "plan_selected"
+            ],
+            "template": "我决定去做{target}这件事。",
+            "visibility": "npc_private"
+          },
+          {
+            "id": "route_change_at_location",
+            "memory_kind": "observation",
+            "observers": "at_location",
+            "source_event_types": [
+              "route_changed"
+            ],
+            "template": "东岸通往西岸的桥路状态改变了。",
+            "visibility": "npc_private"
+          },
+          {
+            "id": "travel_arrived_actor",
+            "memory_kind": "action",
+            "observers": "actor",
+            "source_event_types": [
+              "npc_arrived"
+            ],
+            "template": "我抵达了{location}。",
+            "visibility": "npc_private"
+          },
+          {
+            "id": "travel_failed_actor",
+            "memory_kind": "observation",
+            "observers": "actor",
+            "source_event_types": [
+              "npc_travel_failed"
+            ],
+            "template": "我没能过桥。",
+            "visibility": "npc_private"
+          },
+          {
+            "id": "travel_started_actor",
+            "memory_kind": "action",
+            "observers": "actor",
+            "source_event_types": [
+              "npc_travel_started"
+            ],
+            "template": "我自{location}出发前往{target}。",
+            "visibility": "npc_private"
+          }
+        ],
+        "locations": [
+          {
+            "access_rules": {
+              "always_accessible": true
+            },
+            "description": "横跨雾渡的石桥，桥面湿滑，雾大时看不清对岸。",
+            "enabled": true,
+            "id": "bridge",
+            "name": "石桥",
+            "parent_id": "east_bank",
+            "tags": [
+              "bridge",
+              "exposed"
+            ]
+          },
+          {
+            "access_rules": {
+              "always_accessible": true
+            },
+            "description": "渡口东岸，石阶下就是通往西岸的桥头。",
+            "enabled": true,
+            "id": "east_bank",
+            "name": "东岸",
+            "parent_id": null,
+            "tags": [
+              "river",
+              "safe"
+            ]
+          },
+          {
+            "access_rules": {
+              "always_accessible": true
+            },
+            "description": "桥头旁的旧木屋，采药人常在此整理药篓。",
+            "enabled": true,
+            "id": "watch_house",
+            "name": "守望屋",
+            "parent_id": "east_bank",
+            "tags": [
+              "indoor",
+              "safe"
+            ]
+          },
+          {
+            "access_rules": {
+              "always_accessible": true
+            },
+            "description": "渡口西岸，对岸的山道自此向西延伸。",
+            "enabled": true,
+            "id": "west_bank",
+            "name": "西岸",
+            "parent_id": "bridge",
+            "tags": [
+              "river",
+              "safe"
+            ]
+          }
+        ],
+        "plot_beats": [],
+        "quests": [],
+        "recipes": [
+          {
+            "id": "cross_bridge_recipe",
+            "steps": [
+              {
+                "action": "move",
+                "target": "west_bank",
+                "ticks": 3
+              }
+            ]
+          },
+          {
+            "id": "gather_herbs_recipe",
+            "steps": [
+              {
+                "action": "wait",
+                "target": null,
+                "ticks": 12
+              }
+            ]
+          },
+          {
+            "id": "guard_bridge_recipe",
+            "steps": [
+              {
+                "action": "wait",
+                "target": null,
+                "ticks": 4
+              }
+            ]
+          }
+        ],
+        "routes": [
+          {
+            "bidirectional": false,
+            "from": "bridge",
+            "open": true,
+            "to": "east_bank",
+            "travel_ticks": 1
+          },
+          {
+            "bidirectional": false,
+            "from": "east_bank",
+            "open": true,
+            "to": "bridge",
+            "travel_ticks": 1
+          },
+          {
+            "bidirectional": false,
+            "from": "east_bank",
+            "open": true,
+            "to": "watch_house",
+            "travel_ticks": 1
+          },
+          {
+            "bidirectional": false,
+            "from": "east_bank",
+            "open": true,
+            "to": "west_bank",
+            "travel_ticks": 3
+          },
+          {
+            "bidirectional": false,
+            "from": "watch_house",
+            "open": true,
+            "to": "east_bank",
+            "travel_ticks": 1
+          }
+        ],
+        "rules": [
+          {
+            "condition": {
+              "all": [
+                {
+                  "key": "bridge_closed_once",
+                  "type": "flag_equals",
+                  "value": false
+                }
+              ]
+            },
+            "description": "+4 该会话的东岸→西岸桥路关闭，只影响本会话。",
+            "effects": [
+              {
+                "from": "east_bank",
+                "open": false,
+                "to": "west_bank",
+                "type": "route_set_open"
+              },
+              {
+                "key": "bridge_closed_once",
+                "type": "flag_set",
+                "value": true
+              }
+            ],
+            "enabled": true,
+            "fire_policy": {
+              "mode": "once_per_instance"
+            },
+            "id": "close_bridge",
+            "name": "封桥",
+            "priority": 90,
+            "tags": [],
+            "trigger": {
+              "due_tick": 4,
+              "phase": "environment",
+              "type": "on_time_crossed"
+            }
+          },
+          {
+            "condition": {
+              "all": [
+                {
+                  "actor": "herbalist",
+                  "type": "actor_alive"
+                },
+                {
+                  "actor": "herbalist",
+                  "location": "watch_house",
+                  "type": "actor_at_location"
+                },
+                {
+                  "item": "lantern",
+                  "owner": "location:watch_house",
+                  "type": "item_owner_is"
+                }
+              ]
+            },
+            "description": "+6 采药人把守望屋门口的灯笼收进自己手里；这是第二个具名物品实例的 owner 变化。",
+            "effects": [
+              {
+                "item": "lantern",
+                "to": "character:herbalist",
+                "type": "item_transfer"
+              }
+            ],
+            "enabled": true,
+            "fire_policy": {
+              "mode": "once_per_instance"
+            },
+            "id": "herbalist_takes_lantern",
+            "name": "采药人取灯笼",
+            "priority": 30,
+            "tags": [],
+            "trigger": {
+              "due_tick": 6,
+              "phase": "item",
+              "type": "on_time_crossed"
+            }
+          },
+          {
+            "condition": {
+              "all": [
+                {
+                  "key": "bridge_closed_once",
+                  "type": "flag_equals",
+                  "value": true
+                },
+                {
+                  "key": "bridge_reopened",
+                  "type": "flag_equals",
+                  "value": false
+                }
+              ]
+            },
+            "description": "+9 环境阶段先重开桥路，随后 NPC 的 wait 完成才会重新选择渡桥目标。",
+            "effects": [
+              {
+                "from": "east_bank",
+                "open": true,
+                "to": "west_bank",
+                "type": "route_set_open"
+              },
+              {
+                "key": "bridge_reopened",
+                "type": "flag_set",
+                "value": true
+              }
+            ],
+            "enabled": true,
+            "fire_policy": {
+              "mode": "once_per_instance"
+            },
+            "id": "reopen_bridge",
+            "name": "重开桥",
+            "priority": 90,
+            "tags": [],
+            "trigger": {
+              "due_tick": 9,
+              "phase": "environment",
+              "type": "on_time_crossed"
+            }
+          }
+        ],
+        "schedules": [
+          {
+            "activity": "patrol",
+            "at_tick": 2,
+            "character_id": "ferryman",
+            "default_activity": false,
+            "id": "ferryman_patrol",
+            "location_id": "east_bank",
+            "window_ticks": 1
+          },
+          {
+            "activity": "gather_herbs",
+            "at_tick": 0,
+            "character_id": "herbalist",
+            "default_activity": true,
+            "id": "herbalist_gather",
+            "location_id": "watch_house",
+            "window_ticks": 12
+          }
+        ],
+        "world": {
+          "description": "一条被雾笼罩的渡口，东岸与西岸之间只有一座石桥可通行。",
+          "enabled": true,
+          "genre": "wuxia",
+          "id": "misty_ford",
+          "lore_summary": "雾起时桥路难行；渡守守着东岸，采药人守在守望屋。",
+          "name": "雾渡",
+          "start_hour": 8,
+          "start_minute": 0,
+          "start_tick": 0,
+          "status": "active",
+          "tags": [
+            "river",
+            "wuxia"
+          ],
+          "theme": "river_crossing"
+        }
+      },
+      "ref_map": {
+        "misty_ford/bridge": "ba6b10f7-8f8f-5ac2-bb09-10b4328c844b",
+        "misty_ford/close_bridge": "2829fc17-c4b1-5804-8753-17db7aadf17c",
+        "misty_ford/cross_bridge": "629273e7-38ef-514b-b8f3-d9458bbda768",
+        "misty_ford/cross_bridge_recipe": "cf36ef06-a3c9-5da4-ac63-1945d4130528",
+        "misty_ford/east_bank": "ede1e65a-0dd8-591f-b3ab-2b5b2b94e3d3",
+        "misty_ford/ferryman": "db2d7566-2100-5fce-b3a7-2f31bd4740bf",
+        "misty_ford/ferryman_patrol": "cea3493f-0263-5df4-9221-0cef6a8b8682",
+        "misty_ford/gather_herbs": "a72b6d71-db77-58ca-9bbb-d29204d2d117",
+        "misty_ford/gather_herbs_recipe": "583a6103-4333-5c46-ad3f-b961829c0b82",
+        "misty_ford/guard_bridge": "6c528cc7-85f0-56c6-badf-cdd61f345081",
+        "misty_ford/guard_bridge_recipe": "708a7a88-bca8-58aa-9959-6d1265fa8dd1",
+        "misty_ford/herb_bundle": "2626e21b-f88b-5cd2-8677-bbfc62c921f5",
+        "misty_ford/herbalist": "92d7dc89-3813-56a8-a50c-5532c91f98f4",
+        "misty_ford/herbalist_gather": "238e4593-c12d-59d1-97ff-e52d617eec93",
+        "misty_ford/herbalist_takes_lantern": "3d6fb7cd-c49b-51da-b9c3-5db7ade7bb80",
+        "misty_ford/item_acquired_actor": "61aa9c76-f838-5c6b-9d15-6f8f82f9d7f2",
+        "misty_ford/lantern": "33582b43-cd24-5dbf-bc9c-ab72e650d9c8",
+        "misty_ford/misty_ford": "42c57739-4435-5c6f-8cab-1449bc0e6ffe",
+        "misty_ford/plan_achieved_actor": "83305b14-89f8-5b56-a3de-98ebb4a5b49f",
+        "misty_ford/plan_selected_actor": "6062fe7e-88e3-5b09-acb0-49ca63ec0311",
+        "misty_ford/reopen_bridge": "67e28c84-d406-55ab-9921-064555a6abcc",
+        "misty_ford/route_change_at_location": "e3f59ef4-bc95-5e64-b068-9701fefa878a",
+        "misty_ford/travel_arrived_actor": "58542b10-1bf0-5364-8cca-ca0d5072990e",
+        "misty_ford/travel_failed_actor": "b318a8cb-ee5b-55ca-af5b-7d8df8164149",
+        "misty_ford/travel_started_actor": "525bb17e-1358-5d9c-9b8b-f60a8ac8b723",
+        "misty_ford/watch_house": "eda04ba0-09b9-548b-a407-26882aecc8cc",
+        "misty_ford/west_bank": "480afb5c-d9c8-5173-8bc3-2b3ce1029043"
+      }
+    }
+  }
+}

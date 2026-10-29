@@ -1,0 +1,30 @@
+locations:
+  - id: mountain_gate
+    name: 山门
+    description: 青云外门山门，试炼从这里开始。
+    tags: [start]
+  - id: outer_plaza
+    name: 外门广场
+    description: 外门广场，试炼公告立于此处。
+    tags: [public]
+  - id: scriptorium
+    name: 藏书阁
+    description: 藏书阁，阵法档案与典籍所在。
+    tags: [indoor]
+  - id: trial_peak
+    name: 试炼峰
+    description: 试炼峰入口，令牌须在此交付。
+    tags: [goal]
+routes:
+  - from: mountain_gate
+    to: outer_plaza
+    travel_ticks: 2
+    bidirectional: true
+  - from: outer_plaza
+    to: scriptorium
+    travel_ticks: 2
+    bidirectional: true
+  - from: outer_plaza
+    to: trial_peak
+    travel_ticks: 4
+    bidirectional: true

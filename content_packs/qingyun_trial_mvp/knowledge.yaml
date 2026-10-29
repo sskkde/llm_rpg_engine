@@ -1,0 +1,13 @@
+knowledge_rules:
+  - id: observe_token_transfer
+    source_event_types: [item_acquired]
+    observers: at_location
+    memory_kind: observation
+    visibility: npc_private
+    template: "{actor} 在此取得了{item}。"
+  - id: observe_player_talk
+    source_event_types: [player_talk_completed]
+    observers: at_location
+    memory_kind: observation
+    visibility: npc_private
+    template: "{actor} 在此与在场者交谈。"

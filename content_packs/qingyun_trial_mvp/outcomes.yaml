@@ -1,0 +1,13 @@
+outcomes:
+  - id: deliver_success
+    status: succeeded
+    reason_code: delivered_in_time
+    description: 在异常前把令牌送达试炼峰。
+  - id: miss_deadline
+    status: failed
+    reason_code: missed_deadline
+    description: 截止（tick 40）前未能交付。
+  - id: unprotected_failure
+    status: failed
+    reason_code: unprotected_use
+    description: 异常后无防护协助强行使用令牌。

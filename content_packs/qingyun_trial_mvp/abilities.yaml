@@ -1,0 +1,5 @@
+abilities:
+  - id: formation_insight
+    name: 阵法眼力
+    description: 静态说明：静璃师姐擅长阵法巡检，能辨认相位偏移的痕迹。本版 abilities 仅作说明，不开放执行。
+    tags: [static]

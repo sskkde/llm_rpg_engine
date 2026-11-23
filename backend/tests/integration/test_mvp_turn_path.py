@@ -201,3 +201,148 @@ def test_server_selected_v3_inspect_then_only_presented_evidence_corrects_belief
     assert belief.content_value_json is False
     assert belief.truth_status == "corrected"
     assert belief.source_game_event_id == knowledge_event.id
+
+
+def test_explicit_evidence_presentation_overrides_a_concrete_move(
+    content_db, monkeypatch
+):
+    db = content_db
+    user = UserModel(
+        id=f"user-{uuid.uuid4().hex[:12]}",
+        username=f"mvp-turn-{uuid.uuid4().hex[:12]}",
+        is_admin=False,
+    )
+    db.add(user)
+    db.flush()
+    published = publish_content_pack_version(db, pack_dir=_QINGYUN_TRIAL)
+    created = create_content_v1_instance(
+        db, user_id=user.id, version_id=published.version_id
+    )
+    session_id = created["session_id"]
+    world_id = created["world_id"]
+
+    scriptorium = db.query(LocationModel).filter_by(
+        world_id=world_id, code="scriptorium"
+    ).one()
+    plaza = db.query(LocationModel).filter_by(
+        world_id=world_id, code="outer_plaza"
+    ).one()
+    session_state = db.query(SessionStateModel).filter_by(session_id=session_id).one()
+    session_state.current_location_id = scriptorium.id
+    _npc_state_by_code(db, session_id, world_id, "senior_sister")
+    db.flush()
+
+    intents = [
+        _v3_intent({"action_type": "inspect", "interaction_id": "formation_archive"}),
+        # Real sampling classified the explicit presentation below as this move.
+        _v3_intent({"action_type": "move", "target_location_id": plaza.id}),
+    ]
+
+    async def fake_generate_player_intent(
+        self,
+        raw_input,
+        context,
+        prompt_template_id=None,
+        session_id=None,
+        turn_no=0,
+        contract_version=2,
+    ):
+        return ProductionContractOutcome(contract=intents.pop(0))
+
+    monkeypatch.setattr(turn_service, "_is_input_intent_stage_enabled", lambda _db: True)
+    monkeypatch.setattr(ProposalPipeline, "generate_player_intent_production", fake_generate_player_intent)
+
+    execute_turn_service(
+        db=db,
+        session_id=session_id,
+        player_input="检查阵法档案",
+        idempotency_key="mvp-concrete-move-inspect",
+        use_mock=True,
+    )
+    result = execute_turn_service(
+        db=db,
+        session_id=session_id,
+        player_input="把刚发现的阵法隐患证据当面出示给师姐，请她协助。",
+        idempotency_key="mvp-concrete-move-talk",
+        use_mock=True,
+    )
+    assert result.action_resolution is not None
+    assert result.action_resolution["action_type"] == "talk"
+    assert result.action_resolution["status"] == "accepted"
+    assert len(intents) == 0
+    belief = _belief(db, session_id, world_id)
+    assert belief.content_value_json is False
+    assert belief.truth_status == "corrected"
+
+
+def test_explicit_evidence_presentation_recovers_when_the_model_returns_no_contract(
+    content_db, monkeypatch
+):
+    db = content_db
+    user = UserModel(
+        id=f"user-{uuid.uuid4().hex[:12]}",
+        username=f"mvp-turn-{uuid.uuid4().hex[:12]}",
+        is_admin=False,
+    )
+    db.add(user)
+    db.flush()
+    published = publish_content_pack_version(db, pack_dir=_QINGYUN_TRIAL)
+    created = create_content_v1_instance(
+        db, user_id=user.id, version_id=published.version_id
+    )
+    session_id = created["session_id"]
+    world_id = created["world_id"]
+
+    scriptorium = db.query(LocationModel).filter_by(
+        world_id=world_id, code="scriptorium"
+    ).one()
+    session_state = db.query(SessionStateModel).filter_by(session_id=session_id).one()
+    session_state.current_location_id = scriptorium.id
+    _npc_state_by_code(db, session_id, world_id, "senior_sister")
+    db.flush()
+
+    outcomes = [
+        ProductionContractOutcome(
+            contract=_v3_intent(
+                {"action_type": "inspect", "interaction_id": "formation_archive"}
+            )
+        ),
+        # Real sampling returned a clarification instead of a contract here.
+        ProductionContractOutcome(contract=None, reason_code="contract_unavailable"),
+    ]
+
+    async def fake_generate_player_intent(
+        self,
+        raw_input,
+        context,
+        prompt_template_id=None,
+        session_id=None,
+        turn_no=0,
+        contract_version=2,
+    ):
+        return outcomes.pop(0)
+
+    monkeypatch.setattr(turn_service, "_is_input_intent_stage_enabled", lambda _db: True)
+    monkeypatch.setattr(ProposalPipeline, "generate_player_intent_production", fake_generate_player_intent)
+
+    execute_turn_service(
+        db=db,
+        session_id=session_id,
+        player_input="检查阵法档案",
+        idempotency_key="mvp-no-contract-inspect",
+        use_mock=True,
+    )
+    result = execute_turn_service(
+        db=db,
+        session_id=session_id,
+        player_input="把刚发现的阵法隐患证据当面出示给师姐，请她协助。",
+        idempotency_key="mvp-no-contract-talk",
+        use_mock=True,
+    )
+    assert result.action_resolution is not None
+    assert result.action_resolution["action_type"] == "talk"
+    assert result.action_resolution["status"] == "accepted"
+    assert len(outcomes) == 0
+    belief = _belief(db, session_id, world_id)
+    assert belief.content_value_json is False
+    assert belief.truth_status == "corrected"

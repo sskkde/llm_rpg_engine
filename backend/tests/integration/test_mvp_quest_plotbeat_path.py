@@ -448,3 +448,42 @@ def test_action_affordances_projects_owner_only_quest_progress(content_db, api_c
         f"/sessions/{session_id}/action-affordances", headers=_auth_headers(db, stranger)
     )
     assert denied.status_code == 403
+
+
+def test_offered_names_resolve_for_take_inspect_and_talk(content_db):
+    """Rules 3 canonicalises the names the model was offered back to their ids.
+
+    This is the R5 offline reproduction: the same turn path with the shipped
+    pack, but the structured actions carry the human-readable names a model
+    copied instead of the ids. The engine must still take the token, reveal the
+    archive evidence and grant protection through the normal rules.
+    """
+    db = content_db
+    _, session_id, world_id, _ = _setup_playthrough(db)
+    locations = _locations(db, world_id)
+
+    _turn(db, session_id, "names-move-plaza", {"action_type": "move", "params": {"target_location_id": locations["outer_plaza"]}})
+    _turn(db, session_id, "names-take", {"action_type": "take", "params": {"target_item_id": "试炼令牌"}})
+    runtime = _run_state(db, session_id)
+    token = runtime.state.item_instances["trial_token"]
+    assert (token.owner_type, token.owner_ref) == ("player", "player")
+
+    _turn(db, session_id, "names-move-archive", {"action_type": "move", "params": {"target_location_id": locations["scriptorium"]}})
+    _turn(db, session_id, "names-inspect", {"action_type": "inspect", "params": {"interaction_id": "阵法档案"}})
+    runtime = _run_state(db, session_id)
+    assert "formation_flaw_evidence" in runtime.state.subject_knowledge.get("player", set())
+
+    _turn(
+        db,
+        session_id,
+        "names-talk",
+        {
+            "action_type": "talk",
+            "params": {
+                "target_npc_id": "静璃师姐",
+                "evidence_lore_id": "阵法隐患的证据",
+            },
+        },
+    )
+    runtime = _run_state(db, session_id)
+    assert runtime.state.flags.get("protection_granted") is True

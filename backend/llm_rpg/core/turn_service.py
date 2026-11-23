@@ -204,6 +204,7 @@ from .action_authorization import (
     authorize_world_tick,
     build_player_perspective,
     location_canonical_key,
+    recover_talk_intent_from_text,
     resolve_npc_by_name,
     resolve_npc_template_reference,
 )
@@ -957,6 +958,7 @@ def _build_authorization_context(
     available_memory_ids: Optional[Any] = None,
     allowed_event_ids: Optional[Any] = None,
     legal_recommended_actions: Optional[Any] = None,
+    player_input: str = "",
 ) -> AuthorizationContext:
     """Build the read-only authorization context for one turn."""
     return AuthorizationContext(
@@ -972,6 +974,7 @@ def _build_authorization_context(
         ),
         allowed_event_ids=frozenset(allowed_event_ids or ()),
         legal_recommended_actions=tuple(legal_recommended_actions or ()),
+        player_input=player_input,
     )
 
 
@@ -1893,7 +1896,6 @@ def _get_visible_npcs(
         present_templates = {row.npc_template_id for row in npc_states}
         npc_states.extend(row for row in story_plan.npc_state_overlays() if row.npc_template_id not in present_templates)
     npc_states = _phase3_npc_projection(db, session_id, npc_states)
-
     visible_npcs = []
     npc_template_repo = NPCTemplateRepository(db)
     
@@ -3930,10 +3932,23 @@ def _content_rules_v2_surface(context: Any) -> dict:
     return {
         "engine_rules_version": data.engine_rules_version,
         "current_location_code": context.state.player_location_code,
+        "current_location_id": (
+            data.locations.get(context.state.player_location_code) or {}
+        ).get("id"),
         "item_instances": dict(context.state.item_instances),
         "item_definitions": {code: dict(item) for code, item in data.items.items()},
         "interactions": {key: dict(value) for key, value in data.interactions.items()},
         "player_knowledge": frozenset(context.state.subject_knowledge.get("player", set())),
+        "lore_names": {
+            key: value.get("name", key)
+            for key, value in data.lore.items()
+            if hasattr(value, "get")
+        },
+        "location_names": {
+            key: value.get("name", key)
+            for key, value in data.locations.items()
+            if hasattr(value, "get")
+        },
     }
 
 
@@ -4466,6 +4481,80 @@ def execute_turn_service(
                 buffer=write_buffer,
             )
         
+        _surface = (
+            _content_rules_v2_surface(content_runtime_context)
+            if content_runtime_context is not None
+            else None
+        )
+        # Content-v1 owns its own composite location ids. The DB SessionState can
+        # still point at the previous location while the content runtime has
+        # already advanced, so visibility must follow the content location.
+        _world_id = _session_world_id(db, session_id, canonical_state)
+        _surface_location_id = None
+        if _surface is not None:
+            _location_code = _surface.get("current_location_code")
+            if _location_code:
+                _location_row = db.query(LocationModel).filter_by(
+                    world_id=_world_id, code=_location_code
+                ).one_or_none()
+                _surface_location_id = _location_row.id if _location_row else None
+        _visibility_location_id = _surface_location_id or current_location_id
+        auth_context = _build_authorization_context(
+            db=db,
+            session_id=session_id,
+            world_id=_world_id,
+            turn_no=turn_no,
+            canonical_state=canonical_state,
+            current_location_id=_visibility_location_id,
+            visible_npc_ids={npc["npc_id"] for npc in _get_visible_npcs(db, session_id, _visibility_location_id)},
+            player_input=player_input,
+        )
+        if _surface is not None:
+            auth_context = replace(
+                auth_context,
+                content_engine_rules_version=_surface["engine_rules_version"],
+                content_current_location_code=_surface["current_location_code"],
+                content_item_instances=_surface["item_instances"],
+                content_item_definitions=_surface["item_definitions"],
+                content_interactions=_surface["interactions"],
+                content_player_knowledge=_surface["player_knowledge"],
+                content_lore_names=_surface["lore_names"],
+                content_location_names=_surface["location_names"],
+            )
+
+        # Clarification recovery: a model may ask the player to make a visible
+        # NPC appear even though the engine already offers that NPC at the
+        # content location. When the player's literal sentence is an explicit
+        # presentation to exactly that NPC, build the talk deterministically and
+        # clear the clarification marker; the normal authorization chain below
+        # still decides whether it is allowed.
+        if (
+            content_runtime_context is not None
+            and input_intent_result.accepted
+            and input_intent_result.parsed_proposal
+            and input_intent_result.parsed_proposal.get("needs_clarification") is True
+        ):
+            recovered_clarification = recover_talk_intent_from_text(
+                auth_context, player_input
+            )
+            if recovered_clarification is not None:
+                recovered_clarification_authorization = authorize_player_intent(
+                    auth_context, recovered_clarification
+                )
+                if (
+                    recovered_clarification_authorization.authorized
+                    and recovered_clarification_authorization.action is not None
+                    and recovered_clarification_authorization.action.action_type == "talk"
+                ):
+                    input_intent_result.contract = recovered_clarification
+                    input_intent_result.authorization = recovered_clarification_authorization
+                    input_intent_result.parsed_proposal = {
+                        **input_intent_result.parsed_proposal,
+                        "needs_clarification": False,
+                        "intent_type": "talk",
+                        "intent": recovered_clarification.model_dump(mode="json")["intent"],
+                    }
+
         # Only an accepted contract whose explicit marker asks for clarification can
         # request it. The question is bounded, must be player-visible, and still
         # passes the narration leak check; otherwise the deterministic template is
@@ -4555,26 +4644,6 @@ def execute_turn_service(
         input_intent_metadata: Optional[Dict[str, Any]] = None
         input_intent_fallback_reason: Optional[str] = None
 
-        auth_context = _build_authorization_context(
-            db=db,
-            session_id=session_id,
-            world_id=_session_world_id(db, session_id, canonical_state),
-            turn_no=turn_no,
-            canonical_state=canonical_state,
-            current_location_id=current_location_id,
-            visible_npc_ids={npc["npc_id"] for npc in _get_visible_npcs(db, session_id, current_location_id)},
-        )
-        if content_runtime_context is not None:
-            _surface = _content_rules_v2_surface(content_runtime_context)
-            auth_context = replace(
-                auth_context,
-                content_engine_rules_version=_surface["engine_rules_version"],
-                content_current_location_code=_surface["current_location_code"],
-                content_item_instances=_surface["item_instances"],
-                content_item_definitions=_surface["item_definitions"],
-                content_interactions=_surface["interactions"],
-                content_player_knowledge=_surface["player_knowledge"],
-            )
 
         intent_contract: Optional[Any] = None
         if input_intent_result.accepted and input_intent_result.contract is not None:
@@ -4615,6 +4684,39 @@ def execute_turn_service(
                 )
 
         input_intent_result.authorization = authorization
+
+        # Rules 3 recovery: real sampling showed an explicit "present this
+        # evidence to the sister" sentence classified as a move. When the model's
+        # action is only a clarification, the player's literal words may still
+        # name one visible NPC (and learned evidence); building that talk intent
+        # is deterministic and still passes the normal authorization chain. A
+        # concrete move is kept unless the sentence is an unambiguous evidence
+        # presentation to one visible NPC and names no destination (the strong
+        # cue/destination guard lives in recover_talk_intent_from_text).
+        model_failed_without_contract = intent_contract is None
+        if content_runtime_context is not None and (
+            action_type == "move" or model_failed_without_contract
+        ):
+            recovered = recover_talk_intent_from_text(
+                auth_context,
+                player_input,
+                allow_concrete_move=(
+                    not model_failed_without_contract
+                    and authorization.detail_code is not ActionDetailCode.MISSING_TARGET
+                ),
+            )
+            if recovered is not None:
+                recovered_authorization = authorize_player_intent(auth_context, recovered)
+                if (
+                    recovered_authorization.authorized
+                    and recovered_authorization.action is not None
+                    and recovered_authorization.action.action_type == "talk"
+                ):
+                    intent_contract = recovered
+                    action_type = "talk"
+                    authorization = recovered_authorization
+                    input_intent_fallback_reason = "deterministic_talk_recovery"
+                    input_intent_result.authorization = authorization
 
         # A move whose target the player did not state is an explicitly ambiguous
         # instruction: it stays a zero-time clarification turn (no game action, no

@@ -278,6 +278,9 @@ def build_player_intent_prompt_v3(
     system = (
         "你是文字RPG的受限意图解析器，只把玩家输入映射为一个已授权候选动作；权限与效果由服务端验证。\n"
         "contract_version 由服务端选择，必须原样输出3；不得尝试更换版本或输出效果、状态、时间以外的执行字段。\n"
+        "target_* 与 interaction_id 只能填写上面列表中的 id 原文（id=\"...\"），不得填写中文名称、物品名或自然语言。\n"
+        "玩家要求向某人出示证据时必须输出 talk + target_npc_id + evidence_lore_id，不得用 move 代替。\n"
+        "玩家明确指向当前交互（公告、档案等）时，inspect 必须填写 interaction_id，不得留空。\n"
         f"{_STRICT_RULES_V3}"
     )
     user = f"""玩家输入: {raw_input}

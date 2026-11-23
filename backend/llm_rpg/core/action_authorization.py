@@ -6,7 +6,10 @@ This module turns a *validated contract* (``contract_version=2`` DTO) into a
 Hard rules it enforces:
 
 * A model may only reference stable IDs that this turn's context supplied. The
-  engine never trusts a string that merely *looks* like an identifier.
+  engine never trusts a string that merely *looks* like an identifier. Rules 3
+  adds one narrow exception: a human-readable name copied from the offered
+  surface is canonicalised back to the one offered id it names, and only when
+  exactly one candidate matches; it can never widen that surface.
 * Identity namespaces are explicit: a session-state NPC id, an NPC template code
   and a location code are different kinds and are resolved by different lookups.
   They are never conflated by string similarity.
@@ -163,6 +166,12 @@ class AuthorizationContext:
     content_item_definitions: Any = field(default_factory=dict)
     content_interactions: Any = field(default_factory=dict)
     content_player_knowledge: FrozenSet[str] = field(default_factory=frozenset)
+    content_lore_names: Any = field(default_factory=dict)
+    content_location_names: Any = field(default_factory=dict)
+    #: The player's literal text for this turn. Rules 3 may use it to recover the
+    #: one offered target the player named in words; it never invents an id or
+    #: widens the offered surface.
+    player_input: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -419,6 +428,221 @@ def resolve_npc_by_name(
     return matches[0], None
 
 
+def _unique_offered_reference(reference: Any, candidates: Dict[str, str]) -> Optional[str]:
+    """Map a model-supplied name to the one offered id it names.
+
+    Rules 3 offers both ids and human-readable names. A model that copies the
+    name (or a unique fragment of it) into an id field has still chosen one of
+    the offered targets, so the server resolves it deterministically. An empty,
+    ambiguous or absent fragment returns ``None``; an invented target still
+    fails, because only ``candidates`` is considered.
+    """
+    if not isinstance(reference, str):
+        return None
+    needle = reference.strip()
+    if not needle:
+        return None
+    exact = [target_id for target_id, name in candidates.items() if name == needle]
+    if len(exact) == 1:
+        return exact[0]
+    if len(needle) < 2:
+        return None
+    partial = [target_id for target_id, name in candidates.items() if needle in name]
+    if len(partial) == 1:
+        return partial[0]
+    return None
+
+
+def _unique_input_reference(text: str, candidates: Dict[str, str]) -> Optional[str]:
+    """Resolve a target the player literally named in the turn's text.
+
+    Only the offered candidates are considered, and only a unique longest
+    fragment of at least two characters counts. A tie is ambiguous and resolves
+    to nothing, so the caller keeps its normal refusal instead of guessing.
+    """
+    if not isinstance(text, str):
+        return None
+    haystack = text.strip()
+    if not haystack:
+        return None
+    scored: List[Tuple[int, str]] = []
+    for target_id, name in candidates.items():
+        if not isinstance(name, str) or len(name) < 2:
+            continue
+        best = 0
+        for length in range(len(name), 1, -1):
+            if any(
+                name[start:start + length] in haystack
+                for start in range(len(name) - length + 1)
+            ):
+                best = length
+                break
+        if best:
+            scored.append((best, target_id))
+    if not scored:
+        return None
+    scored.sort(reverse=True)
+    if len(scored) > 1 and scored[0][0] == scored[1][0]:
+        return None
+    return scored[0][1]
+
+
+def _content_item_candidates(ctx: AuthorizationContext, action_type: str) -> Dict[str, str]:
+    """Ids and names the turn offered for one item action (rules 3 only)."""
+    definitions = ctx.content_item_definitions or {}
+    instances = ctx.content_item_instances or {}
+    if not isinstance(definitions, dict) or not isinstance(instances, dict):
+        return {}
+    candidates: Dict[str, str] = {}
+    for item_id, definition in definitions.items():
+        if not isinstance(item_id, str) or not isinstance(definition, dict):
+            continue
+        instance = instances.get(item_id)
+        if instance is None:
+            continue
+        owner_type = getattr(instance, "owner_type", None)
+        owner_ref = getattr(instance, "owner_ref", None)
+        if action_type == "take":
+            if definition.get("player_can_take", True) is not True:
+                continue
+            if owner_type != "location" or owner_ref != ctx.content_current_location_code:
+                continue
+        else:
+            if definition.get("player_can_use", False) is not True:
+                continue
+            if (owner_type, owner_ref) != ("player", "player"):
+                continue
+        name = definition.get("name")
+        if isinstance(name, str) and name.strip():
+            candidates[item_id] = name
+    return candidates
+
+
+def _content_interaction_candidates(ctx: AuthorizationContext) -> Dict[str, str]:
+    """Ids and names of the interactions offered at the current location."""
+    interactions = ctx.content_interactions or {}
+    if not isinstance(interactions, dict):
+        return {}
+    candidates: Dict[str, str] = {}
+    for interaction_id, interaction in interactions.items():
+        if not isinstance(interaction_id, str) or not isinstance(interaction, dict):
+            continue
+        if interaction.get("location_id") != ctx.content_current_location_code:
+            continue
+        if interaction.get("action") not in {"observe", "inspect"}:
+            continue
+        name = interaction.get("name")
+        if isinstance(name, str) and name.strip():
+            candidates[interaction_id] = name
+    return candidates
+
+
+def _visible_npc_name_candidates(ctx: AuthorizationContext) -> Dict[str, str]:
+    """Ids and names of the NPCs the engine offered as visible this turn."""
+    templates = NPCTemplateRepository(ctx.db)
+    candidates: Dict[str, str] = {}
+    for row in SessionNPCStateRepository(ctx.db).get_by_session(ctx.session_id):
+        if row.id not in ctx.visible_npc_ids:
+            continue
+        template = templates.get_by_id(row.npc_template_id)
+        name = getattr(template, "name", None)
+        if isinstance(name, str) and name.strip():
+            candidates[row.id] = name
+    return candidates
+
+
+#: Cues that a player is asking to speak to someone (or present something),
+#: even when the model mislabelled the sentence as a targetless move.
+_TALK_RECOVERY_CUES = ("出示", "告诉", "请她", "请他", "求助", "协助", "交谈", "说明", "解释")
+#: A concrete move is only reinterpreted as talk when the player's sentence is
+#: an unambiguous presentation/request to exactly one visible NPC. Destination
+#: names and negated/forged evidence keep the model's move intact.
+_STRONG_TALK_CUES = ("当面出示", "出示给", "请她协助", "向她出示", "向他出示", "告诉她")
+_UNSAFE_EVIDENCE_CUES = ("不出示", "不要出示", "别出示", "伪造", "假的", "冒充")
+
+
+def _talk_recovery_intent(
+    text: str,
+    npc_names: Dict[str, str],
+    lore_names: Dict[str, str],
+    known_lore: FrozenSet[str],
+) -> Optional[PlayerIntentV3]:
+    """Build one talk intent from the player's own words, or nothing.
+
+    This is only consulted when the model produced a *targetless* move (a
+    zero-time clarification). It never overrides a concrete action, and it still
+    goes through the normal authorization chain: only an offered visible NPC and
+    a learned lore id can be selected.
+    """
+    if not isinstance(text, str) or not any(cue in text for cue in _TALK_RECOVERY_CUES):
+        return None
+    npc_id = _unique_input_reference(text, npc_names)
+    if npc_id is None:
+        return None
+    evidence_lore_id = None
+    if (
+        ("证据" in text or "出示" in text)
+        and not any(cue in text for cue in _UNSAFE_EVIDENCE_CUES)
+    ):
+        available = {
+            lore_id: name
+            for lore_id, name in lore_names.items()
+            if lore_id in (known_lore or frozenset())
+        }
+        evidence_lore_id = _unique_input_reference(text, available)
+    try:
+        return PlayerIntentV3.model_validate({
+            "contract_version": 3,
+            "intent": {
+                "action_type": "talk",
+                "target_npc_id": npc_id,
+                "evidence_lore_id": evidence_lore_id,
+                "topic": None,
+            },
+        })
+    except ValueError:
+        return None
+
+
+def recover_talk_intent_from_text(
+    ctx: AuthorizationContext,
+    text: str,
+    *,
+    allow_concrete_move: bool = False,
+) -> Optional[PlayerIntentV3]:
+    """Rules-3 recovery for an explicit talk the model read as a move.
+
+    ``allow_concrete_move`` is set only when the model produced a concrete move
+    (not a targetless clarification). In that case the sentence must contain a
+    strong evidence-presentation cue, must not name a destination, and must not
+    negate or forge the evidence; otherwise the model's move is kept.
+    """
+    if ctx.content_engine_rules_version < 3:
+        return None
+    if allow_concrete_move:
+        if not any(cue in text for cue in _STRONG_TALK_CUES):
+            return None
+        if any(cue in text for cue in _UNSAFE_EVIDENCE_CUES):
+            return None
+        location_names = (
+            ctx.content_location_names
+            if isinstance(ctx.content_location_names, dict)
+            else {}
+        )
+        if any(
+            isinstance(name, str) and name and name in text
+            for name in location_names.values()
+        ):
+            return None
+    lore_names = ctx.content_lore_names if isinstance(ctx.content_lore_names, dict) else {}
+    return _talk_recovery_intent(
+        text,
+        _visible_npc_name_candidates(ctx),
+        lore_names,
+        ctx.content_player_knowledge or frozenset(),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Authorization entry points
 # ---------------------------------------------------------------------------
@@ -503,9 +727,7 @@ def authorize_player_intent(
     if action_type == "talk":
         reference = getattr(intent, "target_npc_id", None)
         topic = getattr(intent, "topic", None)
-        if reference is None:
-            if isinstance(contract, PlayerIntentV3):
-                return _reject(ActionDetailCode.MISSING_TARGET, "v3 talk requires a target NPC")
+        if reference is None and not isinstance(contract, PlayerIntentV3):
             # An untargeted v2 talk is only an attempt facing the current scene.
             return AuthorizationOutcome(action=AuthorizedAction(
                 actor_id="player",
@@ -516,8 +738,27 @@ def authorize_player_intent(
                 topic=topic,
                 permission=permission,
             ))
-        row, detail = resolve_npc_reference(ctx, reference)
+        row = None
+        detail = ActionDetailCode.ENTITY_NOT_FOUND
+        if isinstance(reference, str) and reference:
+            row, detail = resolve_npc_reference(ctx, reference)
+        if (
+            row is None
+            and ctx.content_engine_rules_version >= 3
+            and detail == ActionDetailCode.ENTITY_NOT_FOUND
+        ):
+            # Rules 3: the model may have copied the offered name (or a unique
+            # fragment of it) into the id field. Resolve only within the visible
+            # NPCs this turn actually offered.
+            candidates = _visible_npc_name_candidates(ctx)
+            resolved = _unique_offered_reference(reference, candidates)
+            if resolved is None and not reference:
+                resolved = _unique_input_reference(ctx.player_input, candidates)
+            if resolved is not None:
+                row, detail = resolve_npc_reference(ctx, resolved)
         if row is None:
+            if reference is None:
+                return _reject(ActionDetailCode.MISSING_TARGET, "v3 talk requires a target NPC")
             return _reject(detail or ActionDetailCode.ENTITY_NOT_FOUND, reference)
         visible, detail = npc_is_visible_to_player(ctx, row)
         if not visible:
@@ -527,7 +768,27 @@ def authorize_player_intent(
         evidence_lore_id = None
         if isinstance(contract, PlayerIntentV3):
             evidence_lore_id = getattr(intent, "evidence_lore_id", None)
-            if evidence_lore_id is not None and evidence_lore_id not in (ctx.content_player_knowledge or frozenset()):
+            known_lore = ctx.content_player_knowledge or frozenset()
+            if (
+                evidence_lore_id is not None
+                and evidence_lore_id not in known_lore
+                and ctx.content_engine_rules_version >= 3
+                and isinstance(ctx.content_lore_names, dict)
+            ):
+                # Rules 3: the model may copy the offered lore name instead of
+                # the id. Only learned lore is a candidate, so this cannot
+                # disclose or present evidence the player does not hold.
+                candidates = {
+                    lore_id: name
+                    for lore_id, name in ctx.content_lore_names.items()
+                    if lore_id in known_lore
+                }
+                resolved = _unique_offered_reference(evidence_lore_id, candidates)
+                if resolved is None and not evidence_lore_id:
+                    resolved = _unique_input_reference(ctx.player_input, candidates)
+                if resolved is not None:
+                    evidence_lore_id = resolved
+            if evidence_lore_id is not None and evidence_lore_id not in known_lore:
                 return _reject(
                     ActionDetailCode.ENTITY_NOT_VISIBLE,
                     f"player has not learned evidence {evidence_lore_id!r}",
@@ -554,13 +815,40 @@ def authorize_player_intent(
     if action_type == "inspect":
         interaction_id = getattr(intent, "interaction_id", None)
         reference = getattr(intent, "target_npc_id", None)
+        interactions = (
+            ctx.content_interactions if isinstance(ctx.content_interactions, dict) else {}
+        )
+        if (
+            ctx.content_engine_rules_version >= 3
+            and interaction_id is not None
+            and interaction_id not in interactions
+        ):
+            # Rules 3: accept the offered interaction name when the model copied
+            # it instead of the id. A known id at another location still falls
+            # through to the existing ENTITY_NOT_PRESENT rejection.
+            candidates = _content_interaction_candidates(ctx)
+            resolved = _unique_offered_reference(interaction_id, candidates)
+            if resolved is None and not interaction_id:
+                resolved = _unique_input_reference(ctx.player_input, candidates)
+            if resolved is not None:
+                interaction_id = resolved
+        if (
+            ctx.content_engine_rules_version >= 3
+            and interaction_id is None
+            and reference is None
+        ):
+            # A plain observation stays a plain observation unless the player's
+            # own words name exactly one interaction offered here.
+            candidates = _content_interaction_candidates(ctx)
+            resolved = _unique_input_reference(ctx.player_input, candidates)
+            if resolved is not None:
+                interaction_id = resolved
         if interaction_id is not None:
             if not isinstance(contract, PlayerIntentV3):
                 return _reject(ActionDetailCode.ACTION_NOT_AUTHORIZED, "interaction targets require contract v3")
             if reference is not None:
                 return _reject(ActionDetailCode.ACTION_NOT_AUTHORIZED, "inspect cannot target both interaction and NPC")
-            interactions = ctx.content_interactions
-            interaction = interactions.get(interaction_id) if hasattr(interactions, "get") else None
+            interaction = interactions.get(interaction_id)
             if not isinstance(interaction, dict):
                 return _reject(ActionDetailCode.ENTITY_NOT_FOUND, interaction_id)
             if interaction.get("location_id") != ctx.content_current_location_code:
@@ -647,13 +935,31 @@ def _authorize_rules_v2_player_action(ctx: AuthorizationContext, intent: Any) ->
             wait_minutes=int(minutes) if minutes is not None else 1,
             permission=_rules_v2_permission("player_wait", "wait"),
         ))
-    item_id = getattr(intent, "target_item_id", None)
-    if not item_id or not isinstance(item_id, str):
+    reference = getattr(intent, "target_item_id", None)
+    definitions = (
+        ctx.content_item_definitions if isinstance(ctx.content_item_definitions, dict) else {}
+    )
+    instances = (
+        ctx.content_item_instances if isinstance(ctx.content_item_instances, dict) else {}
+    )
+    item_id = reference if isinstance(reference, str) and reference else None
+    definition = definitions.get(item_id) if item_id else None
+    if definition is None and ctx.content_engine_rules_version >= 3:
+        # Rules 3: the model was offered both ids and names. If it copied the
+        # name (or omitted the id and named the target in the player's text),
+        # resolve it against exactly the items this action could address.
+        candidates = _content_item_candidates(ctx, action_type)
+        item_id = _unique_offered_reference(reference, candidates)
+        if item_id is None and not reference:
+            item_id = _unique_input_reference(ctx.player_input, candidates)
+        definition = definitions.get(item_id) if item_id else None
+    if not item_id:
+        if isinstance(reference, str) and reference:
+            return _reject(ActionDetailCode.ENTITY_NOT_FOUND, reference)
         return _reject(ActionDetailCode.MISSING_TARGET, f"{action_type} intent without a target item")
-    definition = ctx.content_item_definitions.get(item_id)
     if definition is None:
-        return _reject(ActionDetailCode.ENTITY_NOT_FOUND, item_id)
-    instance = ctx.content_item_instances.get(item_id)
+        return _reject(ActionDetailCode.ENTITY_NOT_FOUND, str(reference))
+    instance = instances.get(item_id)
     if instance is None:
         return _reject(ActionDetailCode.ENTITY_NOT_FOUND, item_id)
     if action_type == "take":

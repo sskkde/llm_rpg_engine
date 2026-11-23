@@ -34,6 +34,13 @@ PACK_SCHEMA_VERSION_V3 = 3
 BUNDLE_SCHEMA_VERSION_V2 = 2
 ENGINE_RULES_VERSION_V2 = 2
 
+# Rules 3 (schema 4) versions. Source 4 exists only to opt into the rules 3
+# execution semantics for Quest/PlotBeat: the frozen pair table stays explicit,
+# and nothing that compiled under schema 2/3 changes meaning or hash.
+PACK_SCHEMA_VERSION_V4 = 4
+BUNDLE_SCHEMA_VERSION_V3 = 3
+ENGINE_RULES_VERSION_V3 = 3
+
 
 class ContentV2Error(Exception):
     """Raised for a rejected content definition."""
@@ -1140,6 +1147,64 @@ class ContentPackV3(StrictModel):
     knowledge_rules: list[KnowledgeRuleDef] = Field(default_factory=list)
     quests: list[QuestDef] = Field(default_factory=list)
     plot_beats: list[PlotBeatDef] = Field(default_factory=list)
+    factions: list[FactionDef] = Field(default_factory=list)
+    lore: list[LoreDef] = Field(default_factory=list)
+    interactions: list[InteractionDef] = Field(default_factory=list)
+    initial_beliefs: list[InitialBeliefDef] = Field(default_factory=list)
+    outcomes: list[OutcomeDef] = Field(default_factory=list)
+    abilities: list[AbilityDefV3] = Field(default_factory=list)
+    events: list[EventDefV3] = Field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------
+# Schema 4 (rules 3) definitions
+# ---------------------------------------------------------------------------
+# Schema 4 reuses every schema 3 section model and replaces only the plot-beat
+# trigger with the schema-3 trigger vocabulary (so on_action_completed may name
+# inspect/talk/take/use, which the schema-2 trigger model never allowed). The
+# executable difference -- Quest steps and PlotBeat markers actually being run --
+# is keyed off the frozen source-4 -> bundle-3 / rules-3 pair, never off a
+# package name.
+
+
+class PackManifestV4(StrictModel):
+    schema_version: Literal[4]
+    id: StableId
+    name: NonEmptyString
+    version: NonEmptyString
+    description: str = ""
+    author: str = ""
+    genre: str = ""
+    theme: str = ""
+    tags: list[TagString] = Field(default_factory=list, json_schema_extra={"uniqueItems": True})
+
+
+class PlotBeatDefV4(StrictModel):
+    id: StableId
+    name: NonEmptyString
+    description: str = ""
+    trigger: TriggerDefV3
+    effects: list[_PlotBeatFlagSetEffectDef] = Field(min_length=1)
+    visibility: PlotBeatVisibility = PlotBeatVisibility.CONDITIONAL
+
+
+class ContentPackV4(StrictModel):
+    """Schema 4 pack: schema 3 plus the rules-3 executable Quest/PlotBeat pair."""
+
+    manifest: PackManifestV4
+    world: WorldDef
+    locations: list[LocationDef]
+    routes: list[RouteDef] = Field(default_factory=list)
+    characters: list[CharacterDef] = Field(default_factory=list)
+    items: list[ItemDefV3] = Field(default_factory=list)
+    initial_state: InitialStateDef
+    rules: list[RuleDefV3] = Field(default_factory=list)
+    schedules: list[ScheduleDef] = Field(default_factory=list)
+    goals: list[GoalDef] = Field(default_factory=list)
+    recipes: list[PlanRecipeDef] = Field(default_factory=list)
+    knowledge_rules: list[KnowledgeRuleDef] = Field(default_factory=list)
+    quests: list[QuestDef] = Field(default_factory=list)
+    plot_beats: list[PlotBeatDefV4] = Field(default_factory=list)
     factions: list[FactionDef] = Field(default_factory=list)
     lore: list[LoreDef] = Field(default_factory=list)
     interactions: list[InteractionDef] = Field(default_factory=list)

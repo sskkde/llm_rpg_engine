@@ -49,6 +49,9 @@ CONTENT_RUN_STATE_SCHEMA_VERSION = 1
 # Engine rules 2 sessions persist the cognition overlay keys alongside the
 # frozen §7.3 keys. Schema 1 bodies stay byte-identical to the legacy format.
 CONTENT_RUN_STATE_SCHEMA_VERSION_V2 = 2
+# Engine rules 3 sessions persist the quest/plot-beat markers alongside the
+# schema-2 cognition overlay. Schema 1/2 bodies stay byte-identical.
+CONTENT_RUN_STATE_SCHEMA_VERSION_V3 = 3
 _OUTCOME_STATUSES = {"succeeded", "failed"}
 
 
@@ -87,6 +90,10 @@ class ContentRunState:
     # NPCBeliefModel table is their only persistent source.
     subject_knowledge: Mapping[str, Any] = MappingProxyType({})
     outcome: Mapping[str, Any] | None = None
+    # Rules 3 only. quest id -> step ids completed in declared order;
+    # plot beat id -> the tick it fired. Rules 1/2 never carry these keys.
+    quest_progress: Mapping[str, Any] = MappingProxyType({})
+    plot_beats_fired: Mapping[str, Any] = MappingProxyType({})
 
 
 @dataclass(frozen=True)
@@ -127,8 +134,49 @@ def _mapping(value: Any, label: str) -> dict[str, Any]:
     return result
 
 
+_RUN_STATE_ENGINE_VERSIONS = frozenset({1, 2, 3})
+
+
 def _run_state_schema_version(engine_rules_version: int) -> int:
-    return CONTENT_RUN_STATE_SCHEMA_VERSION_V2 if engine_rules_version >= 2 else CONTENT_RUN_STATE_SCHEMA_VERSION
+    """Map one *supported* engine rules version to its run-state schema.
+
+    Unknown versions fail closed here, so a fabricated ``engine_rules_version``
+    can never be reinterpreted as the nearest known schema.
+    """
+    if engine_rules_version not in _RUN_STATE_ENGINE_VERSIONS:
+        raise _fail(
+            "CONTENT_RUN_STATE_CORRUPT",
+            f"unsupported engine_rules_version {engine_rules_version!r}",
+        )
+    if engine_rules_version == 3:
+        return CONTENT_RUN_STATE_SCHEMA_VERSION_V3
+    return CONTENT_RUN_STATE_SCHEMA_VERSION_V2 if engine_rules_version == 2 else CONTENT_RUN_STATE_SCHEMA_VERSION
+
+
+def _validate_quest_progress(value: Any) -> dict[str, list[str]]:
+    body = _mapping(value, "quest_progress")
+    result: dict[str, list[str]] = {}
+    for quest_id, step_ids in body.items():
+        if not quest_id:
+            raise _fail("CONTENT_RUN_STATE_CORRUPT", "quest_progress keys must be non-empty quest ids")
+        if not isinstance(step_ids, list) or any(not isinstance(step_id, str) or not step_id for step_id in step_ids):
+            raise _fail("CONTENT_RUN_STATE_CORRUPT", f"quest_progress.{quest_id} must be a list of step ids")
+        if len(set(step_ids)) != len(step_ids):
+            raise _fail("CONTENT_RUN_STATE_CORRUPT", f"quest_progress.{quest_id} contains duplicate step ids")
+        result[quest_id] = list(step_ids)
+    return result
+
+
+def _validate_plot_beats_fired(value: Any) -> dict[str, int]:
+    body = _mapping(value, "plot_beats_fired")
+    result: dict[str, int] = {}
+    for beat_id, tick in body.items():
+        if not beat_id:
+            raise _fail("CONTENT_RUN_STATE_CORRUPT", "plot_beats_fired keys must be non-empty beat ids")
+        if isinstance(tick, bool) or not isinstance(tick, int) or tick < 0:
+            raise _fail("CONTENT_RUN_STATE_CORRUPT", f"plot_beats_fired.{beat_id} must be a tick >= 0")
+        result[beat_id] = tick
+    return result
 
 
 def _validate_subject_knowledge(value: Any) -> dict[str, list[str]]:
@@ -160,7 +208,12 @@ def _validate_run_state_fields(state: ContentRunState) -> dict[str, Any]:
     if (
         isinstance(state.schema_version, bool)
         or not isinstance(state.schema_version, int)
-        or state.schema_version not in (CONTENT_RUN_STATE_SCHEMA_VERSION, CONTENT_RUN_STATE_SCHEMA_VERSION_V2)
+        or state.schema_version
+        not in (
+            CONTENT_RUN_STATE_SCHEMA_VERSION,
+            CONTENT_RUN_STATE_SCHEMA_VERSION_V2,
+            CONTENT_RUN_STATE_SCHEMA_VERSION_V3,
+        )
     ):
         raise _fail("CONTENT_RUN_STATE_CORRUPT", "unsupported content run-state schema_version")
     if state.profile_id != CONTENT_PROFILE_ID:
@@ -203,6 +256,9 @@ def _validate_run_state_fields(state: ContentRunState) -> dict[str, Any]:
     if expected_schema_version >= 2:
         body["subject_knowledge"] = _validate_subject_knowledge(state.subject_knowledge)
         body["outcome"] = _validate_outcome(state.outcome)
+    if expected_schema_version >= 3:
+        body["quest_progress"] = _validate_quest_progress(state.quest_progress)
+        body["plot_beats_fired"] = _validate_plot_beats_fired(state.plot_beats_fired)
     return _json_copy(body, "content run state")
 
 
@@ -228,6 +284,7 @@ def decode_content_run_state(raw: Any, *, expected_binding_hash: str) -> Content
         "pending_steps",
     }
     v2_keys = legacy_keys | {"subject_knowledge", "outcome"}
+    v3_keys = v2_keys | {"quest_progress", "plot_beats_fired"}
     if not isinstance(raw, Mapping):
         raise _fail("CONTENT_RUN_STATE_CORRUPT", "content run state is not an object")
     body = dict(raw)
@@ -237,10 +294,19 @@ def decode_content_run_state(raw: Any, *, expected_binding_hash: str) -> Content
     if (
         isinstance(body["schema_version"], bool)
         or not isinstance(body["schema_version"], int)
-        or body["schema_version"] not in (CONTENT_RUN_STATE_SCHEMA_VERSION, CONTENT_RUN_STATE_SCHEMA_VERSION_V2)
+        or body["schema_version"]
+        not in (
+            CONTENT_RUN_STATE_SCHEMA_VERSION,
+            CONTENT_RUN_STATE_SCHEMA_VERSION_V2,
+            CONTENT_RUN_STATE_SCHEMA_VERSION_V3,
+        )
     ):
         raise _fail("CONTENT_RUN_STATE_CORRUPT", "unsupported content run-state schema_version")
-    expected_keys = legacy_keys if body["schema_version"] == CONTENT_RUN_STATE_SCHEMA_VERSION else v2_keys
+    expected_keys = legacy_keys
+    if body["schema_version"] >= 3:
+        expected_keys = v3_keys
+    elif body["schema_version"] == CONTENT_RUN_STATE_SCHEMA_VERSION_V2:
+        expected_keys = v2_keys
     unknown = set(body) - expected_keys
     if unknown:
         raise _fail("CONTENT_RUN_STATE_CORRUPT", f"content run state has unknown keys: {sorted(unknown)}")
@@ -274,9 +340,16 @@ def decode_content_run_state(raw: Any, *, expected_binding_hash: str) -> Content
     _json_copy(flags, "flags")
     subject_knowledge: Mapping[str, Any] = MappingProxyType({})
     outcome: Mapping[str, Any] | None = None
+    # Rules 3 only. quest id -> step ids completed in declared order;
+    # plot beat id -> the tick it fired. Rules 1/2 never carry these keys.
+    quest_progress: Mapping[str, Any] = MappingProxyType({})
+    plot_beats_fired: Mapping[str, Any] = MappingProxyType({})
     if body["schema_version"] >= 2:
         subject_knowledge = MappingProxyType(_validate_subject_knowledge(body["subject_knowledge"]))
         outcome = _validate_outcome(body["outcome"])
+    if body["schema_version"] >= 3:
+        quest_progress = MappingProxyType(_validate_quest_progress(body["quest_progress"]))
+        plot_beats_fired = MappingProxyType(_validate_plot_beats_fired(body["plot_beats_fired"]))
     return ContentRunState(
         schema_version=body["schema_version"],
         profile_id=CONTENT_PROFILE_ID,
@@ -290,6 +363,8 @@ def decode_content_run_state(raw: Any, *, expected_binding_hash: str) -> Content
         pending_steps=tuple(pending),
         subject_knowledge=copy.deepcopy(dict(subject_knowledge)),
         outcome=copy.deepcopy(dict(outcome)) if outcome is not None else None,
+        quest_progress=copy.deepcopy(dict(quest_progress)),
+        plot_beats_fired=copy.deepcopy(dict(plot_beats_fired)),
     )
 
 
@@ -671,6 +746,37 @@ def _restore_one_shot(rules: Any, run_state: ContentRunState) -> tuple[dict[str,
     return one_shot, consumed
 
 
+def _restore_quest_progress(rules: Any, run_state: ContentRunState) -> dict[str, list[str]]:
+    """Validate stored quest progress against the compiled declared order."""
+    declared: dict[str, list[str]] = {
+        str(quest["id"]): [str(step["id"]) for step in quest["steps"]]
+        for quest in rules.data.quests
+    }
+    progress: dict[str, list[str]] = {}
+    for quest_id, completed in run_state.quest_progress.items():
+        steps = declared.get(quest_id)
+        if steps is None:
+            raise _fail("CONTENT_RUN_STATE_CORRUPT", f"quest_progress references unknown quest {quest_id!r}")
+        if list(completed) != steps[: len(completed)]:
+            raise _fail(
+                "CONTENT_RUN_STATE_CORRUPT",
+                f"quest_progress for {quest_id!r} is not a declared-order prefix",
+            )
+        progress[quest_id] = list(completed)
+    return progress
+
+
+def _restore_plot_beats(rules: Any, run_state: ContentRunState) -> dict[str, int]:
+    """Validate stored plot-beat markers against the compiled beats."""
+    declared = {beat.id for beat in rules.data.plot_beats}
+    fired: dict[str, int] = {}
+    for beat_id, tick in run_state.plot_beats_fired.items():
+        if beat_id not in declared:
+            raise _fail("CONTENT_RUN_STATE_CORRUPT", f"plot_beats_fired references unknown beat {beat_id!r}")
+        fired[beat_id] = int(tick)
+    return fired
+
+
 def _restore_content_beliefs(
     db: Session,
     *,
@@ -746,7 +852,7 @@ def load_content_runtime_context(db: Session, *, session_id: str) -> ContentRunt
         raise _fail("CONTENT_HASH_MISMATCH", f"published runtime bundle cannot be hashed: {exc}") from exc
     if runtime_hash != binding.runtime_hash or recomputed_hash != runtime_hash:
         raise _fail("CONTENT_HASH_MISMATCH", "published runtime bundle hash differs from its binding")
-    supported_pairs = {(1, 1), (2, 2)}
+    supported_pairs = {(1, 1), (2, 2), (3, 3)}
     if (binding.bundle_schema_version, binding.engine_rules_version) not in supported_pairs:
         raise _fail("CONTENT_SCHEMA_UNSUPPORTED", "content bundle or engine rules schema is unsupported")
 
@@ -796,6 +902,8 @@ def load_content_runtime_context(db: Session, *, session_id: str) -> ContentRunt
                 for subject, lore_ids in (state.subject_knowledge or {}).items()
             },
             outcome=None,
+            quest_progress={},
+            plot_beats_fired={},
         )
         return ContentRuntimeContext(
             binding=binding,
@@ -883,6 +991,9 @@ def load_content_runtime_context(db: Session, *, session_id: str) -> ContentRunt
     route_overrides.update(run_state.route_overrides)
     state.route_overrides = route_overrides
     state.one_shot, rule_consumed_keys = _restore_one_shot(rules, run_state)
+    if binding.engine_rules_version >= 3:
+        state.quest_progress = _restore_quest_progress(rules, run_state)
+        state.plot_beats_fired = _restore_plot_beats(rules, run_state)
     if binding.engine_rules_version >= 2:
         _restore_content_beliefs(
             db, session_id=session_id, state=state, rules=rules, npc_templates=npc_templates
@@ -1385,6 +1496,14 @@ def apply_content_advance(
             if advance_result.final_state.terminal_outcome is not None
             else None
         ),
+        quest_progress={
+            str(quest_id): list(step_ids)
+            for quest_id, step_ids in (advance_result.final_state.quest_progress or {}).items()
+        },
+        plot_beats_fired={
+            str(beat_id): int(tick)
+            for beat_id, tick in (advance_result.final_state.plot_beats_fired or {}).items()
+        },
     )
     old_flags = session_state.global_flags_json if session_state is not None else {}
     merged_flags = merge_content_run_state(old_flags, run_state)
@@ -1437,6 +1556,8 @@ def apply_content_advance(
 
 __all__ = [
     "CONTENT_RUN_STATE_SCHEMA_VERSION",
+    "CONTENT_RUN_STATE_SCHEMA_VERSION_V2",
+    "CONTENT_RUN_STATE_SCHEMA_VERSION_V3",
     "ContentRuntimeError",
     "ContentRuntimeBinding",
     "ContentRunState",

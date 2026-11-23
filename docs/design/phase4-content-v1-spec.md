@@ -16,6 +16,7 @@
 | 解释器 profile id | `CONTENT_PROFILE_ID` | `"content_v1"` | `World.ruleset_json.content_profile` |
 | 会话运行态命名空间 | `CONTENT_NAMESPACE` | `"__content_simulation"` | `session_states.global_flags_json`、`session_npc_states.hidden_plan_state`、`scheduled_events.trigger_conditions_json` |
 | 旧阶段三 profile id | `PROFILE_ID` | `"trial_micro_v1"`（既有，不改） | `World.ruleset_json.phase3_profile` |
+| 规则 3 版本对 | `PACK_SCHEMA_VERSION_V4` / `BUNDLE_SCHEMA_VERSION_V3` / `ENGINE_RULES_VERSION_V3` | `4 / 3 / 3` | 见 [content-v1-rules3-contract.md](content-v1-rules3-contract.md)（Quest/PlotBeat 执行语义，仅新版本启用） |
 
 **分派规则（不得隐式 default）**
 

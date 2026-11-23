@@ -57,6 +57,8 @@ _ACCEPTANCE_BUDGET_YUAN = 100.0
 _ACCEPTANCE_INPUT_ADMISSION_ESTIMATE_CAP = 16000
 _ADMISSION_FRAMING_ESTIMATE_PER_MESSAGE = 16
 _ADMISSION_FRAMING_ESTIMATE_PER_REQUEST = 32
+from .provider_contract import ProviderContractError, contract_from_env
+
 _VERIFIED_ACCEPTANCE_MODEL_CONTEXTS = {
     "gpt-4o-2024-08-06": {
         "context_window_tokens": 128000,
@@ -584,6 +586,7 @@ def reserve_for_dispatch(
     rate_out_yuan_per_1k: float,
     purpose: str = "provider_dispatch",
     authorization: Optional[Mapping[str, Any]] = None,
+    min_charge_yuan: float = 0.0,
 ) -> str:
     """Reserve from supplied input/output budgets under frozen CNY rates.
 
@@ -602,10 +605,55 @@ def reserve_for_dispatch(
         )
     except (InvalidOperation, OverflowError) as exc:
         raise CostLedgerError("COST_LEDGER_AMOUNT", "reservation calculation is invalid") from exc
+    floor = _finite_number(min_charge_yuan, "min_charge_yuan")
+    if floor < 0:
+        raise CostLedgerError("COST_LEDGER_AMOUNT", "min_charge_yuan must be non-negative")
+    if floor:
+        # The provider bills at least the minimum charge per request, so the
+        # reservation must cover whichever is larger.
+        estimated_decimal = max(estimated_decimal, Decimal(str(floor)))
     estimated = _round_yuan_up(estimated_decimal)
     if estimated <= 0:
         estimated = 0.0001
     return ledger.reserve(estimated, purpose=purpose, authorization=authorization)
+
+
+def actual_cost_yuan_from_contract(usage: Optional[Mapping[str, Any]], *, contract) -> Optional[float]:
+    """Exact CNY from normalized usage under the contract's declared accounting.
+
+    ``cached_tokens_included`` / ``reasoning_tokens_included`` say whether those
+    tokens are already counted inside prompt/completion; when they are not, they
+    are billed as their own lines at the contract's rates. The minimum charge is
+    a floor on the whole request.
+    """
+    if usage is None:
+        return None
+    def read(name: str) -> int:
+        value = usage.get(name, 0)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            raise CostLedgerError("COST_LEDGER_AMOUNT", f"usage.{name} must be a non-negative integer")
+        return value
+
+    prompt = read("prompt_tokens")
+    completion = read("completion_tokens")
+    cached = 0 if contract.cached_tokens_included else read("cached_tokens")
+    reasoning = 0 if contract.reasoning_tokens_included else read("reasoning_tokens")
+    if prompt == 0 and completion == 0 and cached == 0 and reasoning == 0:
+        # A provider that reports no tokens at all did not report usable usage;
+        # the reservation must stay held rather than be released as free.
+        return None
+    try:
+        amount = (
+            Decimal(prompt) / Decimal(1000) * Decimal(str(contract.rate_input_per_million / 1000.0))
+            + Decimal(cached) / Decimal(1000) * Decimal(str(contract.rate_cached_input_per_million / 1000.0))
+            + Decimal(completion) / Decimal(1000) * Decimal(str(contract.rate_output_per_million / 1000.0))
+            + Decimal(reasoning) / Decimal(1000) * Decimal(str(contract.rate_reasoning_per_million / 1000.0))
+        )
+    except (InvalidOperation, OverflowError) as exc:
+        raise CostLedgerError("COST_LEDGER_AMOUNT", "actual cost calculation is invalid") from exc
+    if contract.min_charge_yuan is not None and Decimal(str(contract.min_charge_yuan)) > amount:
+        amount = Decimal(str(contract.min_charge_yuan))
+    return _round_yuan_up(amount)
 
 
 def actual_cost_yuan(
@@ -613,6 +661,7 @@ def actual_cost_yuan(
     *,
     rate_in_yuan_per_1k: float,
     rate_out_yuan_per_1k: float,
+    min_charge_yuan: float = 0.0,
 ) -> Optional[float]:
     """Calculate actual CNY only from complete, valid provider token usage.
 
@@ -645,11 +694,33 @@ def actual_cost_yuan(
         )
     except (InvalidOperation, OverflowError) as exc:
         raise CostLedgerError("COST_LEDGER_AMOUNT", "actual cost calculation is invalid") from exc
+    floor = _finite_number(min_charge_yuan, "min_charge_yuan")
+    if floor < 0:
+        raise CostLedgerError("COST_LEDGER_AMOUNT", "min_charge_yuan must be non-negative")
+    if floor > amount:
+        amount = Decimal(str(floor))
     return _round_yuan_up(amount)
 
 
-def verified_model_context(provider_model: Optional[str]) -> dict[str, Any]:
+def _acceptance_contract():
+    """The frozen provider contract when one is configured, else None."""
+    try:
+        return contract_from_env()
+    except ProviderContractError as exc:
+        raise CostLedgerError(exc.code, exc.message) from exc
+
+
+def verified_model_context(provider_model: Optional[str], *, contract=None) -> dict[str, Any]:
     """Return a JSON-safe, versioned context profile for one exact snapshot."""
+    if contract is None:
+        contract = _acceptance_contract()
+    if contract is not None:
+        if provider_model != contract.api_model_id:
+            raise CostLedgerError(
+                "COST_LEDGER_MODEL_MISMATCH",
+                "provider model does not exactly match the frozen contract model",
+            )
+        return contract.model_context()
     profile = _VERIFIED_ACCEPTANCE_MODEL_CONTEXTS.get(provider_model)
     if profile is None:
         raise CostLedgerError(
@@ -667,6 +738,7 @@ def frozen_dispatch_rates(
     *,
     provider_type: Optional[str] = None,
     provider_base_url: Optional[str] = None,
+    contract=None,
 ) -> tuple[int, float, float]:
     """Read the input-admission cap and frozen CNY rates; validate acceptance identity.
 
@@ -688,6 +760,44 @@ def frozen_dispatch_rates(
     if rate_in == 0 and rate_out == 0:
         raise CostLedgerError("COST_LEDGER_RATE", "at least one frozen CNY rate must be positive")
 
+    contract = contract if contract is not None else _acceptance_contract()
+    if contract is not None:
+        # A configured contract governs identity and billing in every mode: an
+        # incomplete one must never authorize a dispatch just because the
+        # acceptance flag is off.
+        gaps = contract.dispatch_gaps()
+        if gaps:
+            raise CostLedgerError(
+                "COST_LEDGER_PROVIDER_CONTRACT_INCOMPLETE",
+                "the frozen provider contract does not document: " + ", ".join(gaps),
+            )
+        if provider_model != contract.api_model_id:
+            raise CostLedgerError(
+                "COST_LEDGER_MODEL_MISMATCH",
+                "provider model does not exactly match the frozen contract model",
+            )
+        if provider_type != "OpenAIProvider":
+            raise CostLedgerError(
+                "COST_LEDGER_PROVIDER_UNSUPPORTED",
+                "the frozen contract requires an OpenAI-compatible chat completions provider",
+            )
+        if not provider_base_url or provider_base_url.rstrip("/") != contract.sdk_base_url:
+            raise CostLedgerError(
+                "COST_LEDGER_PROVIDER_UNSUPPORTED",
+                "provider base URL must equal the frozen contract's SDK base URL",
+            )
+        if cap > contract.context_window_tokens:
+            raise CostLedgerError(
+                "COST_LEDGER_INPUT_CAP",
+                "input-admission cap exceeds the contract context window",
+            )
+        contract_in, contract_out = contract.rates_per_1k()
+        if abs(rate_in - contract_in) > 1e-12 or abs(rate_out - contract_out) > 1e-12:
+            raise CostLedgerError(
+                "COST_LEDGER_RATE",
+                "configured rates differ from the frozen contract rates",
+            )
+
     if acceptance_mode_enabled():
         if cap > _ACCEPTANCE_INPUT_ADMISSION_ESTIMATE_CAP:
             raise CostLedgerError(
@@ -703,12 +813,15 @@ def frozen_dispatch_rates(
                 "COST_LEDGER_MODEL_MISMATCH",
                 "provider model does not exactly match COST_LEDGER_MODEL",
             )
-        if provider_type != "OpenAIProvider" or provider_base_url:
-            raise CostLedgerError(
-                "COST_LEDGER_PROVIDER_UNSUPPORTED",
-                "acceptance supports only the official OpenAI Chat Completions endpoint",
-            )
-        verified_model_context(provider_model)
+        if contract is None:
+            contract = _acceptance_contract()
+        if contract is None:
+            if provider_type != "OpenAIProvider" or provider_base_url:
+                raise CostLedgerError(
+                    "COST_LEDGER_PROVIDER_UNSUPPORTED",
+                    "acceptance supports only the official OpenAI Chat Completions endpoint",
+                )
+        verified_model_context(provider_model, contract=contract)
     return cap, rate_in, rate_out
 
 

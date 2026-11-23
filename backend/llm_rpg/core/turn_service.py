@@ -287,6 +287,9 @@ class LLMStageResult:
     default_model: Optional[str] = None  # Resolved model name
     config_source: Optional[str] = None  # Where config was resolved from
     fallback_used: bool = False  # Whether any fallback was used
+    #: The model named by the real provider response, or None for a fallback.
+    #: Committed turns persist this so identity checks never read stale logs.
+    response_model: Optional[str] = None
 
     # Phase 2 production chain. ``contract`` holds the validated
     # contract_version=2 DTO (or, for the NPC stage, a dict of
@@ -3049,6 +3052,7 @@ def _execute_narration_stage(
             accepted=True,
             config_source=stage_config.config_source,
             fallback_used=stage_config.fallback_used,
+            response_model=(outcome.model_name or None),
         )
         
     except asyncio.TimeoutError:
@@ -3718,7 +3722,7 @@ def _phase3_resolution_summary(
     """
     status = result.player_result.status
     if status == PlayerActionStatus.INTERRUPTED:
-        return _build_action_resolution_summary(
+        summary = _build_action_resolution_summary(
             action_type=action_type,
             resolution=reject_action(
                 None,
@@ -3729,8 +3733,8 @@ def _phase3_resolution_summary(
             authorization=None,
             fallback_used=fallback_used,
         )
-    if status == PlayerActionStatus.REFUSED and result.player_result.detail_code:
-        return _build_action_resolution_summary(
+    elif status == PlayerActionStatus.REFUSED and result.player_result.detail_code:
+        summary = _build_action_resolution_summary(
             action_type=action_type,
             resolution=reject_action(
                 None,
@@ -3741,7 +3745,17 @@ def _phase3_resolution_summary(
             authorization=None,
             fallback_used=fallback_used,
         )
-    return None
+    else:
+        return None
+    # ``target_unavailable`` is the only public reason code for both "blocked by
+    # a rule" and "the action did not finish inside the turn". The operator needs
+    # the engine-authored text to tell them apart when reviewing a real sampling
+    # run, so it rides along here without changing the shared v1 vocabulary.
+    summary["detail_message"] = (
+        result.player_result.detail_message
+        or "the action was cut short by a perceivable world event"
+    )
+    return summary
 
 
 def _phase3_npc_locations(db: Session, session_id: str) -> Dict[str, str]:
@@ -6158,6 +6172,7 @@ def execute_turn_service(
             presentation_finalized = _finalize_turn_presentation(
                 db, event.id, claim_token, final_narration, final_recommended_actions,
                 narration_event_id=narration_event_id,
+                dispatch_model=(narration_result.response_model if narration_result.accepted else None),
             )
             if not presentation_finalized:
                 final_narration = narration
@@ -6289,6 +6304,7 @@ def _finalize_turn_presentation(
     narration: str,
     recommended_actions: List[str],
     narration_event_id: Optional[str] = None,
+    dispatch_model: Optional[str] = None,
 ) -> bool:
     """CAS-finalize only presentation fields after the fact transaction is durable."""
     try:
@@ -6303,6 +6319,10 @@ def _finalize_turn_presentation(
             or transaction.status != "committed"
             or transaction.fencing_generation != claim_token.generation
             or transaction.turn_no != claim_token.turn_no
+            # The event must be this turn's own player-turn row, not a lookalike.
+            or event.session_id != claim_token.session_id
+            or event.turn_no != claim_token.turn_no
+            or event.event_type != "player_turn"
         ):
             db.rollback()
             return False
@@ -6328,6 +6348,9 @@ def _finalize_turn_presentation(
             "recommended_actions": recommended_actions,
             "presentation_status": "finalized",
             "presentation_version": 1,
+            # Bound to this generation by the CAS above: a reclaimed attempt
+            # cannot inherit the previous generation's identity evidence.
+            "dispatch_model": dispatch_model or None,
         })
         stored.update({
             "narration": narration,

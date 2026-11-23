@@ -12,10 +12,12 @@ import yaml
 from llm_rpg.models.content_v2 import (
     ContentPackV2,
     ContentPackV3,
+    ContentPackV4,
     ContentV2Error,
     LocationsFile,
     PACK_SCHEMA_VERSION,
     PACK_SCHEMA_VERSION_V3,
+    PACK_SCHEMA_VERSION_V4,
 )
 
 _REQUIRED_FILES = ("pack.yaml", "world.yaml", "locations.yaml", "initial_state.yaml")
@@ -248,10 +250,14 @@ def _manifest_schema_version(manifest_data: Any) -> int:
         raise ContentV2Error(
             "CONTENT_PACK_SCHEMA_UNSUPPORTED",
             "pack.yaml.schema_version",
-            "pack.yaml must declare schema_version: 2 or 3",
+            "pack.yaml must declare schema_version: 2, 3 or 4",
         )
     schema_version = manifest_data["schema_version"]
-    if type(schema_version) is not int or schema_version not in (PACK_SCHEMA_VERSION, PACK_SCHEMA_VERSION_V3):
+    if type(schema_version) is not int or schema_version not in (
+        PACK_SCHEMA_VERSION,
+        PACK_SCHEMA_VERSION_V3,
+        PACK_SCHEMA_VERSION_V4,
+    ):
         raise ContentV2Error(
             "CONTENT_PACK_SCHEMA_UNSUPPORTED",
             "pack.yaml.schema_version",
@@ -300,13 +306,17 @@ def _assemble_sections(parsed: dict[str, Any]) -> dict[str, Any]:
     return assembled
 
 
-def load_pack_from_files(files: Mapping[str, bytes]) -> Union[ContentPackV2, ContentPackV3]:
+def load_pack_from_files(
+    files: Mapping[str, bytes],
+) -> Union[ContentPackV2, ContentPackV3, ContentPackV4]:
     """Load a pack from one captured set of safe YAML bytes, dispatching on schema."""
     parsed = _parse_pack_files(files)
     schema_version = _manifest_schema_version(parsed["pack.yaml"])
     assembled = _assemble_sections(parsed)
     if schema_version == PACK_SCHEMA_VERSION:
         return ContentPackV2.model_validate(assembled)
+    if schema_version == PACK_SCHEMA_VERSION_V4:
+        return ContentPackV4.model_validate(assembled)
     return ContentPackV3.model_validate(assembled)
 
 

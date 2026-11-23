@@ -95,9 +95,22 @@ def test_schema2_packs_still_compile_to_bundle1_rules1(pack_name):
 
 
 def test_schema3_pack_compiles_to_bundle2_rules2():
+    """The same chapter content pinned to source 3 still compiles to pair (2, 2).
+
+    The shipped chapter now declares schema 4; downgrading only the manifest
+    proves the frozen schema-3 semantics and hash input are unchanged and that
+    the pair -- not the package name -- decides interpretation.
+    """
     files = _pack_files("qingyun_trial_mvp")
     parsed = _yaml_body(files)
-    assert parsed["pack.yaml"]["schema_version"] == 3
+    assert parsed["pack.yaml"]["schema_version"] == 4
+    parsed["pack.yaml"]["schema_version"] = 3
+    import yaml
+
+    files = {
+        name: yaml.safe_dump(body, allow_unicode=True, sort_keys=False).encode("utf-8")
+        for name, body in parsed.items()
+    }
     pack = load_pack_from_files(files)
     compiled = compile_pack(pack, source_hash=compute_source_hash(files))
     assert compiled.bundle_schema_version == 2
@@ -114,12 +127,47 @@ def test_schema3_pack_compiles_to_bundle2_rules2():
         ).encode("utf-8")
     ).hexdigest()
     assert compiled.runtime_hash == expected
+    # Frozen cross-revision golden: the pre-rules-3 compiler (58b044c) produced
+    # this exact digest for the same content, so the legacy pair cannot drift.
+    assert compiled.runtime_hash == "8aa9374f8074cdfb3d3bb8f3d650dc9ee27e510dac761c5b3cb32f667e2f1542"
     # The new sections are carried into the bundle.
     for section in ("lore", "interactions", "initial_beliefs", "outcomes", "abilities", "events"):
         assert section in compiled.runtime_bundle
     # Deterministic recompilation.
     again = compile_pack(pack, source_hash=compute_source_hash(files))
     assert again.runtime_hash == compiled.runtime_hash
+
+
+def test_schema4_pack_compiles_to_bundle3_rules3():
+    files = _pack_files("qingyun_trial_mvp")
+    parsed = _yaml_body(files)
+    assert parsed["pack.yaml"]["schema_version"] == 4
+    pack = load_pack_from_files(files)
+    compiled = compile_pack(pack, source_hash=compute_source_hash(files))
+    assert compiled.bundle_schema_version == 3
+    assert compiled.engine_rules_version == 3
+
+    body = {k: v for k, v in compiled.runtime_bundle.items() if k != "_source"}
+    expected = hashlib.sha256(
+        canonical_json(
+            {
+                "bundle": body,
+                "bundle_schema_version": 3,
+                "engine_rules_version": 3,
+            }
+        ).encode("utf-8")
+    ).hexdigest()
+    assert compiled.runtime_hash == expected
+    for section in ("lore", "interactions", "initial_beliefs", "outcomes", "abilities", "events"):
+        assert section in compiled.runtime_bundle
+    again = compile_pack(pack, source_hash=compute_source_hash(files))
+    assert again.runtime_hash == compiled.runtime_hash
+    # The three frozen pairs never collide for the same body.
+    assert len({
+        compute_runtime_hash(compiled.runtime_bundle, bundle_schema_version=1, engine_rules_version=1),
+        compute_runtime_hash(compiled.runtime_bundle, bundle_schema_version=2, engine_rules_version=2),
+        compute_runtime_hash(compiled.runtime_bundle, bundle_schema_version=3, engine_rules_version=3),
+    }) == 3
 
 
 def test_schema3_hash_differs_from_v1_pair_for_same_content():
@@ -133,7 +181,7 @@ def test_schema3_hash_differs_from_v1_pair_for_same_content():
 def test_unsupported_schema_version_rejected():
     files = _pack_files("qingyun_trial_mvp")
     parsed = _yaml_body(files)
-    parsed["pack.yaml"]["schema_version"] = 4
+    parsed["pack.yaml"]["schema_version"] = 5
     import yaml
 
     broken = {

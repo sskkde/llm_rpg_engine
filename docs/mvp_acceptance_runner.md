@@ -32,7 +32,8 @@ bash scripts/run_mvp_acceptance.sh deterministic
 Static preflight needs no backend or frontend PID and does not require E2E credentials. It fails if any TCP listener occupies port 3005, then runs:
 
 1. Backend SQLite/mock full collection check and full pytest suite.
-2. Alembic upgrade against only `PHASE1_TEST_DATABASE_URL`, then the selected PostgreSQL gate, including the MVP authoring CAS, turn/content persistence, and eight pgvector extension/lifecycle tests. At least 53 tests must collect and execute; PostgreSQL gate skips are forbidden.
+2. Alembic upgrade against only `PHASE1_TEST_DATABASE_URL`, then the selected PostgreSQL gate, including the MVP authoring CAS, turn/content persistence, the rules-3 Quest/PlotBeat gates, and eight pgvector extension/lifecycle tests. At least 55 tests must collect and execute; PostgreSQL gate skips are forbidden.
+3. The whole backend suite once more with the real PostgreSQL DSN present (`PHASE1_REQUIRE_POSTGRES=1`), so every PostgreSQL-required test executes instead of skipping. Historical SQLite/mock skips are counted and classified there rather than claimed as a pass.
 3. Frontend lint, `tsc --noEmit`, Jest with a nonzero test-count/pass gate and an exact historical skip allowlist (`scripts/mvp_historical_skips.json`: `schema_version: 1`, verified `baseline_revision`, and `allowed_skips` entries containing only `file` plus `fullName`), then production build. Any unlisted pending/todo case—including new MVP tests—or any failed/xfail/zero-collection result fails the gate; there is no blanket skip-count allowance.
 
 Every backend test/migration subprocess uses a shared isolated environment: `OPENAI_API_KEY=''`, `COST_LEDGER_ACCEPTANCE_MODE=0`, and `COST_LEDGER_PATH=''` are exported (not unset, so `load_dotenv()` cannot backfill secrets or an old ledger); LLM provider modes are pinned to `auto`, not globally forced to `mock`. SQLite collection/suite stages explicitly set `DATABASE_URL=sqlite:///:memory:` and blank `PHASE1_TEST_DATABASE_URL`; PostgreSQL stages export the preflight-validated `PHASE1_TEST_DATABASE_URL` as `DATABASE_URL`.
@@ -49,7 +50,7 @@ export MVP_ACCEPTANCE_RUN_ID=<the exact id printed by static>
 bash scripts/run_mvp_acceptance.sh deterministic
 ```
 
-Runtime does not run backend tests, frontend tests, or a build. It requires `MVP_E2E_ADMIN_USERNAME`, `MVP_E2E_ADMIN_PASSWORD`, and `MVP_E2E_DOCUMENT_JSON`; the JSON must be the canonical sample from `content_packs/qingyun_trial_mvp/` and include `pack.yaml`. It then runs the existing external production frontend with Playwright external-server mode forced. MVP authoring, fast/assisted-evidence player playthrough, and recovery specs run across Chromium, Mobile Chrome, Mobile Safari, and Tablet; at least 16 tests must execute with no skips. Trace, screenshots, and video are disabled to avoid capturing credentials or tokens. Runtime exits 0 and reports overall deterministic pass only if its E2E gates succeed and both phases have the same source/build evidence. The script never launches a replacement server.
+Runtime does not run backend tests, frontend tests, or a build. It requires `MVP_E2E_ADMIN_USERNAME`, `MVP_E2E_ADMIN_PASSWORD`, and `MVP_E2E_DOCUMENT_JSON`; the JSON must be the canonical sample from `content_packs/qingyun_trial_mvp/` and include `pack.yaml`. The sample now declares `schema_version: 4`, so the browser run must publish that document and bind engine rules 3: the assisted playthrough asserts the owner-only `action-affordances` projection reports `submit_token_quest` complete and never exposes `plot_beats_fired`. A schema-3 document still publishes, but it fails this gate by design. It then runs the existing external production frontend with Playwright external-server mode forced. MVP authoring, fast/assisted-evidence player playthrough, and recovery specs run across Chromium, Mobile Chrome, Mobile Safari, and Tablet; at least 16 tests must execute with no skips. Trace, screenshots, and video are disabled to avoid capturing credentials or tokens. Runtime exits 0 and reports overall deterministic pass only if its E2E gates succeed and both phases have the same source/build evidence. The script never launches a replacement server.
 
 ## Real model mode
 
@@ -75,3 +76,96 @@ A completed machine run reports `runner_status=pending-review`, not `passed`, un
 ## No execution performed here
 
 These files define the future remote runner only. Creating or statically checking them does not execute pytest, builds, E2E, remote actions, signup, gameplay turns, or real model calls. The acceptance status remains unevaluated until the approved remote workflow is run.
+
+## Backend provider contract gate (R2)
+
+The paid-acceptance gate no longer names one hardcoded official OpenAI snapshot.
+Setting an absolute `COST_LEDGER_PROVIDER_CONTRACT_PATH` makes the backend load
+a frozen, credential-free contract (`llm_rpg/core/provider_contract.py`) and
+derive the dispatch identity, the admission cap bound, and the CNY rates from
+it:
+
+- the contract must be closed (unknown fields refused) and every billing fact
+  must be documented; anything listed in `not_documented` or left null refuses
+  dispatch with `COST_LEDGER_PROVIDER_CONTRACT_INCOMPLETE`, so an incomplete
+  contract cannot spend money;
+- provider, endpoint, model and both rates must match the configured values,
+  otherwise `COST_LEDGER_PROVIDER_UNSUPPORTED` / `COST_LEDGER_MODEL_MISMATCH` /
+  `COST_LEDGER_RATE`;
+- the ledger authorization is written as version 3 with `provider_id`,
+  `endpoint` and the contract file digest; the smoke entry refuses a ledger
+  whose v3 identity differs, and refuses any unknown authorization version;
+- rates in the contract are CNY per 1,000,000 tokens (the providers' published
+  unit) and are converted to per-1,000 for the ledger; the reservation uses the
+  higher of the input/cached and output/reasoning rates;
+- a response whose `model` is outside `response_model_ids`, or a usage object
+  that lacks a declared field (or reports no tokens at all), settles the full
+  reservation as unknown and fails closed instead of billing zero;
+- gaps and identity are checked whenever a contract is configured, not only in
+  acceptance mode, so enabling a ledger alone cannot bypass an incomplete
+  contract;
+- both loaders (backend and `scripts/run_mvp_smoke.py`) reject the same files:
+  closed key sets, a closed `not_documented` vocabulary, an HTTPS-only evidence
+  list, and a chat path ending in `/chat/completions`.
+
+Without the variable the previous official-OpenAI path is unchanged. The same
+frozen file is what `scripts/run_mvp_smoke.py` validates offline.
+
+## Controlled single-turn smoke entry (R2)
+
+`scripts/run_mvp_smoke.py` is the explicit, controlled smoke entry for the real
+model gate. It exists because the ten-game runner cannot honestly be pointed at
+a single turn: this entry has exactly one turn path, no retry loop and no second
+idempotency key.
+
+```bash
+# Preflight only: validate the frozen contract and the shared ledger headroom.
+backend/.venv/bin/python scripts/run_mvp_smoke.py --contract /private/provider-contract.json \
+    --ledger /private/cost-ledger.json --budget-yuan 100 --dry-run
+# One real turn (only after R0B closes and R2 replaces the OpenAI-only gate):
+backend/.venv/bin/python scripts/run_mvp_smoke.py --contract /private/provider-contract.json \
+    --ledger /private/cost-ledger.json --budget-yuan 100 --execute \
+    --expected-backend-ledger /private/cost-ledger.json \
+    --base-url http://127.0.0.1:8000 --credentials-file /private/smoke-credentials.json \
+    --story-package-id qingyun_trial_mvp --version-id <published-version-uuid> \
+    --evidence-dir <run-dir>/smoke
+```
+
+- The contract is a credential-free JSON file frozen by R0B: provider id/display
+  name/HTTPS base URL/chat path, exact API model id plus the accepted response
+  model ids, context and max-output caps, all four CNY rates **per 1,000,000
+  tokens** (`rates_yuan_per_million`, the provider's published unit), usage field
+  names, thinking switch, rate-limit/idempotency facts, and the evidence sources
+  with retrieval time and content hash. Unknown fields are rejected and every
+  field is required; there is no default and no model substitution. Credentials,
+  queries and fragments in the provider URL are rejected, and the backend URL
+  must be a bare loopback origin.
+- `--dry-run` validates structure, the dispatch facts and that the ledger can
+  fund one worst-case turn (context cap at the highest rate + max output + any
+  minimum charge). It never opens a socket.
+- `--execute` additionally requires every dispatch-critical fact
+  (`usage.*`, thinking switch, rate-limit/idempotency behaviour) to be
+  documented, `--expected-backend-ledger` to name the backend's own shared
+  ledger, that ledger to already carry a matching acceptance identity
+  (model/provider/endpoint/rates), and the cumulative budget to be exactly
+  100 CNY. A private empty ledger at another path is refused.
+- The identity check reads `GET /game/sessions/{id}/turn-status`, whose `model`
+  field is written by the turn itself: after narration the turn service stores
+  the real response model inside the generation-checked `turn_result_v1` snapshot
+  of that turn's `player_turn` event. The endpoint only accepts a snapshot whose
+  `transaction_id` and `generation` match the committed claim, so a reclaimed
+  attempt cannot inherit an earlier generation's evidence and failed calls never
+  contribute a model. A committed receipt without that value fails as
+  `identity-unverified` instead of passing.
+- The turn key is written to `<evidence-dir>/smoke-key.json` (0600) **before**
+  the POST; a later run with a persisted key refuses to start a new turn and
+  must reconcile the original key instead. Any error after preflight is
+  reported as unresolved (exit 3), never as a preflight refusal.
+- It submits exactly one turn, polls the receipt by that key, and fails
+  verification when the receipt is not committed, does not name the dispatched
+  model, leaves a reservation unsettled, spends above the frozen worst case, or
+  reports a model outside the frozen mapping.
+- Exit codes: `0` ok, `2` preflight refusal, `3` unresolved (unknown/pending
+  receipt or a transport failure after the turn may have been accepted),
+  `4` post-turn verification failure. Until R0B supplies the contract, only
+  `--dry-run` can run and `--execute` stays blocked.

@@ -1,4 +1,4 @@
-"""Compile-time reference and cross-section validation for content v2/v3 packs."""
+"""Compile-time reference and cross-section validation for content v2/v3/v4 packs."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from llm_rpg.models.content_v2 import (
     ConditionNotDef,
     ContentPackV2,
     ContentPackV3,
+    ContentPackV4,
     ContentV2Error,
     EventScheduleEffectDef,
     FlagEqualsConditionDef,
@@ -58,7 +59,12 @@ def validate_pack_v3(pack: ContentPackV3) -> list[ContentV2Error]:
     return _validate_pack(pack)
 
 
-def _validate_pack(pack: ContentPackV2 | ContentPackV3) -> list[ContentV2Error]:
+def validate_pack_v4(pack: ContentPackV4) -> list[ContentV2Error]:
+    """Return all detected schema 4 content errors without stopping at the first one."""
+    return _validate_pack(pack)
+
+
+def _validate_pack(pack: ContentPackV2 | ContentPackV3 | ContentPackV4) -> list[ContentV2Error]:
     """Shared cross-section validation; v3 nodes can only appear in v3 packs
     because the frozen pydantic unions reject them at the model layer."""
     issues: list[ContentV2Error] = []
@@ -167,7 +173,7 @@ def _validate_pack(pack: ContentPackV2 | ContentPackV3) -> list[ContentV2Error]:
         if actor != "player":
             reference(actor, "character", path)
 
-    def validate_trigger(trigger: TriggerDef, path: str) -> None:
+    def validate_trigger(trigger: Any, path: str) -> None:
         trigger = _unwrap_root(trigger)
         if getattr(trigger, "type", None) == "on_action_completed":
             actor_reference(getattr(trigger, "actor", None), f"{path}.actor")

@@ -503,6 +503,21 @@ class ActionMoveDestinationResponse(BaseModel):
     duration_minutes: int
 
 
+class ActionQuestStepResponse(BaseModel):
+    id: str
+    name: Optional[str] = None
+    completed: bool = False
+
+
+class ActionQuestResponse(BaseModel):
+    """Read-only owner projection of one versioned quest's progress."""
+
+    id: str
+    name: str
+    steps: List[ActionQuestStepResponse] = Field(default_factory=list)
+    completed: bool = False
+
+
 class ActionAffordancesResponse(BaseModel):
     session_id: str
     enabled: bool
@@ -513,6 +528,7 @@ class ActionAffordancesResponse(BaseModel):
     known_lore: List[ActionLoreResponse] = Field(default_factory=list)
     visible_items: List[ActionItemResponse] = Field(default_factory=list)
     move_destinations: List[ActionMoveDestinationResponse] = Field(default_factory=list)
+    quests: List[ActionQuestResponse] = Field(default_factory=list)
     outcome: Optional[Dict[str, Any]] = None
 
 
@@ -662,6 +678,28 @@ def get_session_action_affordances(
                 duration_minutes=duration,
             ))
 
+    # Rules 3: the versioned quest declarations plus this session's committed
+    # declared-order progress. Plot-beat markers, hidden lore and beliefs are
+    # intentionally absent from this owner projection.
+    quests: List[ActionQuestResponse] = []
+    if engine_rules_version >= 3:
+        for quest in rules.data.quests:
+            quest_id = str(quest["id"])
+            completed_steps = set(runtime.state.quest_progress.get(quest_id, ()))
+            steps = [
+                ActionQuestStepResponse(
+                    id=str(step["id"]),
+                    completed=str(step["id"]) in completed_steps,
+                )
+                for step in quest["steps"]
+            ]
+            quests.append(ActionQuestResponse(
+                id=quest_id,
+                name=str(quest.get("name") or quest_id),
+                steps=steps,
+                completed=all(step.completed for step in steps),
+            ))
+
     outcome = runtime.state.terminal_outcome
     return ActionAffordancesResponse(
         session_id=session_id,
@@ -673,5 +711,6 @@ def get_session_action_affordances(
         known_lore=known_lore,
         visible_items=visible_items,
         move_destinations=move_destinations,
+        quests=quests,
         outcome=dict(outcome) if isinstance(outcome, dict) else None,
     )

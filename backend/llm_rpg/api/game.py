@@ -435,6 +435,7 @@ class TurnStatusResponse(BaseModel):
     request_fingerprint: Optional[str] = None
     fact_deadline_at: Optional[str] = None
     result: Optional[Dict[str, Any]] = None
+    model: Optional[str] = None
 
 
 class LatestTurnStatusResponse(BaseModel):
@@ -448,6 +449,7 @@ class LatestTurnStatusResponse(BaseModel):
     request_fingerprint: Optional[str] = None
     fact_deadline_at: Optional[str] = None
     result: Optional[Dict[str, Any]] = None
+    model: Optional[str] = None
 
 
 def _public_saved_turn_result(
@@ -588,7 +590,56 @@ def get_turn_status(
         request_fingerprint=row.request_fingerprint,
         fact_deadline_at=row.fact_deadline_at.isoformat() if row.fact_deadline_at else None,
         result=result_payload,
+        model=(
+            _dispatched_model_for_turn(db, session_id, row)
+            if str(row.status or "") == "committed"
+            else None
+        ),
     )
+
+
+def _dispatched_model_for_turn(
+    db: Session, session_id: str, claim: TurnTransactionModel
+) -> Optional[str]:
+    """The provider model the committed generation itself wrote, if any.
+
+    Read-only and generation-bound: the snapshot is only accepted when it was
+    written for this exact transaction, so a reclaimed attempt can never inherit
+    a previous generation's identity evidence (or a failed call's log row).
+    """
+    if claim.turn_no is None:
+        return None
+    event = (
+        db.query(EventLogModel)
+        .filter(
+            EventLogModel.session_id == session_id,
+            EventLogModel.turn_no == claim.turn_no,
+            EventLogModel.event_type == "player_turn",
+        )
+        .one_or_none()
+    )
+    if event is None or not isinstance(event.result_json, dict):
+        return None
+    snapshot = event.result_json.get("turn_result_v1")
+    if not isinstance(snapshot, dict):
+        return None
+    # Fail closed on legacy/unknown provenance: both generations must be exact
+    # positive integers and identical, and the snapshot must be the finalized
+    # presentation of this transaction.
+    claim_generation = claim.fencing_generation
+    snapshot_generation = snapshot.get("generation")
+    if type(claim_generation) is not int or claim_generation <= 0:
+        return None
+    if type(snapshot_generation) is not int or snapshot_generation != claim_generation:
+        return None
+    if snapshot.get("transaction_id") != claim.id:
+        return None
+    if snapshot.get("turn_no") != claim.turn_no:
+        return None
+    if snapshot.get("presentation_status") != "finalized":
+        return None
+    model = snapshot.get("dispatch_model")
+    return model if isinstance(model, str) and model.strip() else None
 
 
 @router.get(
@@ -640,6 +691,11 @@ def get_latest_turn_status(
         request_fingerprint=row.request_fingerprint,
         fact_deadline_at=row.fact_deadline_at.isoformat() if row.fact_deadline_at else None,
         result=result_payload,
+        model=(
+            _dispatched_model_for_turn(db, session_id, row)
+            if str(row.status or "") == "committed"
+            else None
+        ),
     )
 
 

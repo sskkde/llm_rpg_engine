@@ -481,3 +481,221 @@ def test_content_v1_instantiation_flag_remains_closed_by_default(
 
     assert response.status_code == 403
     assert response.json()["detail"] == "Story package instantiation is not enabled"
+
+
+def _committed_turn_event(
+    db_session,
+    session,
+    *,
+    claim,
+    generation: int,
+    dispatch_model,
+    transaction_id=None,
+    presentation_status="finalized",
+):
+    event = EventLogModel(
+        id=f"event-{session.id}-{claim.id}",
+        session_id=session.id,
+        turn_no=claim.turn_no,
+        event_type="player_turn",
+        input_text="我观察四周",
+        result_json={
+            "turn_result_v1": {
+                "version": 1,
+                "turn_no": claim.turn_no,
+                "narration": "古老的山门广场铺满了青石板。",
+                "transaction_id": transaction_id or claim.id,
+                "generation": generation,
+                "presentation_status": presentation_status,
+                "presentation_version": 1 if presentation_status == "finalized" else 0,
+                "dispatch_model": dispatch_model,
+            }
+        },
+    )
+    db_session.add(event)
+    db_session.flush()
+    return event
+
+
+def test_turn_status_reports_the_dispatch_model_of_the_committed_generation(committed_api):
+    """The paid-acceptance entry certifies identity from this generation-bound field."""
+    client, db_session = committed_api
+    owner_id, headers = _make_player(db_session, "model-owner")
+    session = _make_session(db_session, owner_id)
+    claim = _make_claim(db_session, session.id, key="model-key", turn_no=1, status="committed")
+    claim.fencing_generation = 2
+    _committed_turn_event(db_session, session, claim=claim, generation=2, dispatch_model="gpt-4o-2024-08-06")
+    db_session.commit()
+
+    response = client.get(
+        f"/game/sessions/{session.id}/turn-status",
+        params={"idempotency_key": "model-key"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "committed"
+    assert body["model"] == "gpt-4o-2024-08-06"
+
+
+def test_turn_status_ignores_a_previous_generations_dispatch_model(committed_api):
+    """A reclaimed attempt must not inherit the superseded generation's evidence."""
+    client, db_session = committed_api
+    owner_id, headers = _make_player(db_session, "stale-model-owner")
+    session = _make_session(db_session, owner_id)
+    claim = _make_claim(db_session, session.id, key="stale-key", turn_no=1, status="committed")
+    claim.fencing_generation = 2
+    _committed_turn_event(db_session, session, claim=claim, generation=1, dispatch_model="old-model")
+    db_session.commit()
+
+    response = client.get(
+        f"/game/sessions/{session.id}/turn-status",
+        params={"idempotency_key": "stale-key"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["model"] is None
+
+
+def test_turn_status_ignores_a_snapshot_from_another_transaction(committed_api):
+    client, db_session = committed_api
+    owner_id, headers = _make_player(db_session, "foreign-txn-owner")
+    session = _make_session(db_session, owner_id)
+    claim = _make_claim(db_session, session.id, key="foreign-key", turn_no=1, status="committed")
+    claim.fencing_generation = 1
+    _committed_turn_event(
+        db_session, session, claim=claim, generation=1, dispatch_model="other-model",
+        transaction_id="some-other-transaction",
+    )
+    db_session.commit()
+
+    response = client.get(
+        f"/game/sessions/{session.id}/turn-status",
+        params={"idempotency_key": "foreign-key"},
+        headers=headers,
+    )
+
+    assert response.json()["model"] is None
+
+
+def test_turn_status_has_no_model_for_a_fallback_only_turn(committed_api):
+    client, db_session = committed_api
+    owner_id, headers = _make_player(db_session, "fallback-owner")
+    session = _make_session(db_session, owner_id)
+    claim = _make_claim(db_session, session.id, key="fallback-key", turn_no=1, status="committed")
+    claim.fencing_generation = 1
+    _committed_turn_event(db_session, session, claim=claim, generation=1, dispatch_model=None)
+    db_session.commit()
+
+    response = client.get(
+        f"/game/sessions/{session.id}/turn-status",
+        params={"idempotency_key": "fallback-key"},
+        headers=headers,
+    )
+
+    assert response.json()["model"] is None
+
+
+def test_turn_status_has_no_model_before_a_dispatch_is_recorded(committed_api):
+    client, db_session = committed_api
+    owner_id, headers = _make_player(db_session, "pending-model-owner")
+    session = _make_session(db_session, owner_id)
+    _make_claim(db_session, session.id, key="pending-model", turn_no=1, status="pending")
+    db_session.commit()
+
+    response = client.get(
+        f"/game/sessions/{session.id}/turn-status",
+        params={"idempotency_key": "pending-model"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["model"] is None
+
+
+def test_presentation_finalization_records_the_dispatch_model(committed_api):
+    """The model is written by the generation-checked CAS, not read back from logs."""
+    from llm_rpg.core.turn_claim import ClaimToken
+    from llm_rpg.core.turn_service import _finalize_turn_presentation
+
+    client, db_session = committed_api
+    owner_id, headers = _make_player(db_session, "finalize-owner")
+    session = _make_session(db_session, owner_id)
+    claim = _make_claim(db_session, session.id, key="finalize-key", turn_no=1, status="committed")
+    claim.fencing_generation = 3
+    event = _committed_turn_event(
+        db_session, session, claim=claim, generation=3, dispatch_model=None,
+        presentation_status="template",
+    )
+    db_session.commit()
+
+    token = ClaimToken(
+        transaction_id=claim.id,
+        generation=3,
+        session_id=session.id,
+        idempotency_key="finalize-key",
+        request_fingerprint="fp",
+        turn_no=1,
+    )
+    assert _finalize_turn_presentation(
+        db_session, event.id, token, "最终叙述", ["继续"], dispatch_model="gpt-4o-2024-08-06"
+    ) is True
+    db_session.expire_all()
+    stored = db_session.query(EventLogModel).filter_by(id=event.id).one().result_json
+    assert stored["turn_result_v1"]["dispatch_model"] == "gpt-4o-2024-08-06"
+
+    # A superseded generation cannot write identity evidence.
+    stale = ClaimToken(
+        transaction_id=claim.id,
+        generation=2,
+        session_id=session.id,
+        idempotency_key="finalize-key",
+        request_fingerprint="fp",
+        turn_no=1,
+    )
+    assert _finalize_turn_presentation(
+        db_session, event.id, stale, "旧叙述", ["继续"], dispatch_model="old-model"
+    ) is False
+
+
+def test_turn_status_rejects_a_legacy_claim_without_a_generation(committed_api):
+    """Both sides null must not count as matching provenance."""
+    client, db_session = committed_api
+    owner_id, headers = _make_player(db_session, "legacy-null-owner")
+    session = _make_session(db_session, owner_id)
+    claim = _make_claim(db_session, session.id, key="legacy-null", turn_no=1, status="committed")
+    claim.fencing_generation = None
+    _committed_turn_event(db_session, session, claim=claim, generation=None, dispatch_model="legacy-model")
+    db_session.commit()
+
+    response = client.get(
+        f"/game/sessions/{session.id}/turn-status",
+        params={"idempotency_key": "legacy-null"},
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json()["model"] is None
+
+
+def test_turn_status_requires_a_finalized_presentation(committed_api):
+    client, db_session = committed_api
+    owner_id, headers = _make_player(db_session, "unfinalized-owner")
+    session = _make_session(db_session, owner_id)
+    claim = _make_claim(db_session, session.id, key="unfinalized", turn_no=1, status="committed")
+    claim.fencing_generation = 1
+    _committed_turn_event(
+        db_session, session, claim=claim, generation=1, dispatch_model="draft-model",
+        presentation_status="template",
+    )
+    db_session.commit()
+
+    response = client.get(
+        f"/game/sessions/{session.id}/turn-status",
+        params={"idempotency_key": "unfinalized"},
+        headers=headers,
+    )
+
+    assert response.json()["model"] is None

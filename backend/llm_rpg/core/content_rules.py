@@ -65,6 +65,7 @@ class CompiledContentRules:
         self._data = data
         self._rules_by_id = {rule.id: rule for rule in data.rules}
         self._goals_by_id = {str(goal["id"]): goal for goal in data.goals}
+        self._plot_beats_by_id = {beat.id: beat for beat in data.plot_beats}
 
     @property
     def profile_id(self) -> str:
@@ -163,6 +164,24 @@ class CompiledContentRules:
                         payload={"rule": rule.id, "occurrence": str(tick)},
                     )
                 )
+        # Rules 3: a time-triggered plot beat is a first-class scheduled step in
+        # the same queue as a rule, so its order is the frozen (tick, phase,
+        # actor, step_key) key rather than a post-hoc overlay.
+        for beat in self.data.plot_beats:
+            trigger = beat.trigger
+            if trigger.kind != "on_time_crossed" or trigger.due_tick is None or trigger.due_tick < 1:
+                continue
+            tick = trigger.due_tick
+            steps.append(
+                ScheduledStep(
+                    step_key=f"plotbeat:{beat.id}@{tick}",
+                    tick=tick,
+                    phase=trigger.phase,
+                    actor_code="world",
+                    kind=StepKind.CONTENT_PLOT_BEAT_FIRE,
+                    payload={"plot_beat": beat.id, "occurrence": str(tick)},
+                )
+            )
         # A Schedule is a finite decision boundary, never a teleport. Reuse the
         # NPC_MOVE start kind as its control step; it carries only schedule_id.
         for schedule in self.data.schedules:
@@ -246,6 +265,7 @@ class CompiledContentRules:
     ) -> StepEffect:
         handlers = {
             StepKind.CONTENT_RULE_FIRE: self._fire_rule,
+            StepKind.CONTENT_PLOT_BEAT_FIRE: self._fire_plot_beat,
             StepKind.NPC_TRAVEL_START: self._travel_start,
             StepKind.NPC_TRAVEL_ARRIVE: self._travel_arrive,
             StepKind.NPC_TAKE_ITEM: self._take_item_step,
@@ -330,6 +350,136 @@ class CompiledContentRules:
             derived_steps=tuple(derived),
             interrupts_player=interrupts,
         )
+
+    def _fire_plot_beat(
+        self, state: WorkingState, step: ScheduledStep, player_action: PlayerActionSpec
+    ) -> StepEffect:
+        """Fire one declared plot beat at most once per session.
+
+        The beat writes only its declared flags and emits one marker event; it can
+        never touch knowledge, beliefs, outcomes, items or time by itself.
+        """
+        beat_id = step.payload.get("plot_beat")
+        occurrence = step.payload.get("occurrence")
+        action_location = step.payload.get("action_location")
+        if action_location is not None and not isinstance(action_location, str):
+            raise TimeSimulationStateError("content_plot_beat_fire has an invalid action location")
+        beat = self._plot_beats_by_id.get(beat_id) if isinstance(beat_id, str) else None
+        if beat is None or not isinstance(occurrence, str):
+            raise TimeSimulationStateError("content_plot_beat_fire has an unknown beat or occurrence")
+        if beat.id in state.plot_beats_fired:
+            return StepEffect(status=StepStatus.CANCELLED, detail_code="already_fired")
+
+        work = state.copy()
+        applied_events: List[SimulationEventDraft] = []
+        applied_deltas: List[SimulationDeltaDraft] = []
+        for effect in beat.effects:
+            result = self._apply_effect(
+                effect=effect,
+                state=work,
+                step=step,
+                player_action=player_action,
+            )
+            if not result.applied:
+                return StepEffect(
+                    status=StepStatus.BLOCKED,
+                    events=tuple(result.events),
+                    detail_code=result.detail_code,
+                    detail_message=result.detail_message,
+                )
+            applied_events.extend(result.events)
+            applied_deltas.extend(result.deltas)
+        work.plot_beats_fired[beat.id] = int(step.tick)
+        state.__dict__.update(work.__dict__)
+        visible = self._plot_beat_is_public(beat, state, action_location if isinstance(action_location, str) else None)
+        applied_events.append(
+            self._event(
+                state,
+                "plot_beat_fired",
+                {"beat": beat.id, "tick": step.tick, "visibility": beat.visibility},
+                force_visible=visible,
+            )
+        )
+        applied_deltas.append(
+            SimulationDeltaDraft(
+                f"plot_beat.{beat.id}",
+                "set",
+                None,
+                int(step.tick),
+                "player_visible" if visible else "hidden",
+            )
+        )
+        return StepEffect(status=StepStatus.APPLIED, events=tuple(applied_events), deltas=tuple(applied_deltas))
+
+    def _plot_beat_is_public(
+        self, beat: Any, state: WorkingState, action_location: Optional[str]
+    ) -> bool:
+        """Conservative marker visibility: only declared public cases are public."""
+        if beat.visibility == "revealed":
+            return True
+        if beat.visibility != "conditional":
+            return False
+        trigger = beat.trigger
+        if trigger.kind != "on_action_completed":
+            return False
+        if trigger.actor == "player":
+            return True
+        # An NPC action marker is public only when that action actually happened
+        # where the player is standing. ``action_location`` is the occurrence
+        # location carried by the fire step, so it cannot be misread as a later
+        # final state.
+        return action_location is not None and action_location == state.player_location_code
+
+    def _quest_arrival_effects(
+        self, state: WorkingState, step: ScheduledStep
+    ) -> tuple[List[SimulationEventDraft], List[SimulationDeltaDraft]]:
+        """Complete at most one declared-order quest step on a real arrival."""
+        events: List[SimulationEventDraft] = []
+        deltas: List[SimulationDeltaDraft] = []
+        for quest in self.data.quests:
+            quest_id = str(quest["id"])
+            declared_steps = quest["steps"]
+            completed = state.quest_progress.setdefault(quest_id, [])
+            if not isinstance(completed, list) or len(completed) >= len(declared_steps):
+                continue
+            next_step = declared_steps[len(completed)]
+            if str(next_step["location_id"]) != state.player_location_code:
+                continue
+            step_id = str(next_step["id"])
+            completed.append(step_id)
+            events.append(
+                self._event(
+                    state,
+                    "quest_step_completed",
+                    {
+                        "quest": quest_id,
+                        "step": step_id,
+                        "step_index": len(completed) - 1,
+                        "tick": step.tick,
+                        "location": state.player_location_code,
+                    },
+                    force_visible=True,
+                )
+            )
+            deltas.append(
+                SimulationDeltaDraft(
+                    f"quest.{quest_id}.{step_id}",
+                    "set",
+                    None,
+                    step_id,
+                    "player_visible",
+                )
+            )
+            if len(completed) == len(declared_steps):
+                events.append(
+                    self._event(
+                        state,
+                        "quest_completed",
+                        {"quest": quest_id, "tick": step.tick},
+                        force_visible=True,
+                    )
+                )
+        return events, deltas
 
     def _apply_effect(
         self,
@@ -1016,8 +1166,14 @@ class CompiledContentRules:
             force_visible=True,
         )
         derived = self._completion_rule_events(state, "player", "move", target, step, player_action)
+        quest_events, quest_deltas = self._quest_arrival_effects(state, step)
         delta = SimulationDeltaDraft("player.location_id", "set", source, target, "player_visible")
-        return StepEffect(status=StepStatus.APPLIED, events=(event,), deltas=(delta,), derived_steps=tuple(derived))
+        return StepEffect(
+            status=StepStatus.APPLIED,
+            events=tuple([event, *quest_events]),
+            deltas=tuple([delta, *quest_deltas]),
+            derived_steps=tuple(derived),
+        )
 
     def _player_rules_v2_complete(
         self,
@@ -1209,6 +1365,36 @@ class CompiledContentRules:
                     actor_code="world",
                     kind=StepKind.CONTENT_RULE_FIRE,
                     payload={"rule": rule.id, "occurrence": occurrence},
+                )
+            )
+        # Rules 3: action-triggered plot beats are derived at the same completion
+        # point as rules, so their ordering and one-shot identity are identical.
+        for beat in self.data.plot_beats:
+            beat_trigger = beat.trigger
+            if (
+                beat_trigger.kind != "on_action_completed"
+                or beat_trigger.action != action
+                or beat_trigger.actor != actor
+            ):
+                continue
+            if beat_trigger.location is not None and beat_trigger.location != location:
+                continue
+            derived.append(
+                ScheduledStep(
+                    step_key=f"plotbeat:{beat.id}@{source_step.tick}",
+                    tick=source_step.tick,
+                    phase=beat_trigger.phase,
+                    actor_code="world",
+                    kind=StepKind.CONTENT_PLOT_BEAT_FIRE,
+                    payload={
+                        "plot_beat": beat.id,
+                        "occurrence": occurrence,
+                        # The location the triggering action actually happened at;
+                        # a conditional marker is public only from the same place
+                        # the player is standing, so this must be the occurrence
+                        # location, never the end-of-advance state.
+                        "action_location": location,
+                    },
                 )
             )
         return derived

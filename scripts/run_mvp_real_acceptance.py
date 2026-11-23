@@ -49,6 +49,8 @@ STATIC_GATE_NAMES = (
     "postgres-collect-gate",
     "postgres-required-gate",
     "postgres-result-gate",
+    "backend-pg-full-suite",
+    "backend-pg-full-result-gate",
     "frontend-lint",
     "frontend-tsc",
     "frontend-jest",
@@ -65,6 +67,7 @@ PROC_ENV_ALLOWLIST = {
     "COST_LEDGER_INPUT_TOKEN_CAP",
     "COST_LEDGER_MODEL",
     "COST_LEDGER_PATH",
+    "COST_LEDGER_PROVIDER_CONTRACT_PATH",
     "COST_LEDGER_RATE_IN_YUAN_PER_1K",
     "COST_LEDGER_RATE_OUT_YUAN_PER_1K",
     "DATABASE_URL",
@@ -178,6 +181,7 @@ class RealConfig:
     source_manifest: str
     database_url: str = field(repr=False)
     backend_pid: int
+    provider_contract: Optional[ProviderContractIdentity] = None
 
 
 @dataclass(frozen=True)
@@ -1190,17 +1194,38 @@ def _verify_backend_process(
         raise AcceptanceError("backend process COST_LEDGER_INPUT_TOKEN_CAP is missing or invalid") from exc
     if backend_cap != expected_ledger["input_cap"]:
         raise AcceptanceError("backend process input-admission cap differs from the runner")
-    if not env.get("OPENAI_API_KEY"):
-        raise AcceptanceError("backend process has no explicit OpenAI credential")
-    if env.get("OPENAI_BASE_URL") or env.get("LLM_BASE_URL"):
-        raise AcceptanceError("paid acceptance requires the official OpenAI endpoint")
-    if env.get("LLM_PROVIDER_MODE", "").lower() != "openai" or env.get("LLM_DEFAULT_MODEL") != expected_ledger["model"]:
-        raise AcceptanceError("backend global LLM provider/model must be explicitly pinned")
+    contract = expected_ledger.get("provider_contract")
+    if contract is None:
+        if not env.get("OPENAI_API_KEY"):
+            raise AcceptanceError("backend process has no explicit OpenAI credential")
+        if env.get("OPENAI_BASE_URL") or env.get("LLM_BASE_URL"):
+            raise AcceptanceError("paid acceptance requires the official OpenAI endpoint")
+        if env.get("LLM_PROVIDER_MODE", "").lower() != "openai" or env.get("LLM_DEFAULT_MODEL") != expected_ledger["model"]:
+            raise AcceptanceError("backend global LLM provider/model must be explicitly pinned")
+        for stage in STAGES:
+            if env.get(f"LLM_{stage}_PROVIDER_MODE", "").lower() != "openai":
+                raise AcceptanceError(f"backend {stage.lower()} provider mode must be explicitly openai")
+            if env.get(f"LLM_{stage}_DEFAULT_MODEL") != expected_ledger["model"]:
+                raise AcceptanceError(f"backend {stage.lower()} model must exactly match the runner model")
+        return
+    # Contract mode: the backend may use a custom OpenAI-compatible endpoint.
+    allowed_modes = {"openai", "custom"}
+    global_mode = env.get("LLM_PROVIDER_MODE", "").lower()
+    if global_mode not in allowed_modes or env.get("LLM_DEFAULT_MODEL") != contract.api_model_id:
+        raise AcceptanceError("backend global LLM provider/model must match the frozen contract")
+    base = env.get("OPENAI_BASE_URL") or env.get("LLM_BASE_URL")
+    if base and base.rstrip("/") != contract.sdk_base_url:
+        raise AcceptanceError("backend base URL differs from the frozen contract endpoint")
+    if not env.get("COST_LEDGER_PROVIDER_CONTRACT_PATH"):
+        raise AcceptanceError("backend process does not pin the frozen provider contract")
+    backend_contract = env.get("COST_LEDGER_PROVIDER_CONTRACT_PATH", "")
+    if not backend_contract or os.path.realpath(backend_contract) != contract.source_path:
+        raise AcceptanceError("backend contract path differs from the runner contract")
     for stage in STAGES:
-        if env.get(f"LLM_{stage}_PROVIDER_MODE", "").lower() != "openai":
-            raise AcceptanceError(f"backend {stage.lower()} provider mode must be explicitly openai")
-        if env.get(f"LLM_{stage}_DEFAULT_MODEL") != expected_ledger["model"]:
-            raise AcceptanceError(f"backend {stage.lower()} model must exactly match the runner model")
+        if env.get(f"LLM_{stage}_PROVIDER_MODE", "").lower() not in allowed_modes:
+            raise AcceptanceError(f"backend {stage.lower()} provider mode must be pinned")
+        if env.get(f"LLM_{stage}_DEFAULT_MODEL") != contract.api_model_id:
+            raise AcceptanceError(f"backend {stage.lower()} model must match the frozen contract")
 
 
 def _verify_frontend_process(
@@ -1350,6 +1375,7 @@ def _verify_real_backend_runtime_identity(
         "rate_in": config.rate_in,
         "rate_out": config.rate_out,
         "input_cap": config.input_cap,
+        "provider_contract": config.provider_contract,
     }
     backend_pid, _ = verify_process_identity(
         os.environ,
@@ -1367,7 +1393,106 @@ def _verify_real_backend_runtime_identity(
         raise AcceptanceError("MVP_BACKEND_PID changed after real-mode preflight")
 
 
-def _acceptance_authorization(model: str, input_cap: int, rate_in: decimal.Decimal, rate_out: decimal.Decimal) -> dict[str, Any]:
+@dataclass(frozen=True)
+class ProviderContractIdentity:
+    """Runner-side view of the frozen provider contract."""
+
+    provider_id: str
+    base_url: str
+    sdk_base_url: str
+    endpoint: str
+    api_model_id: str
+    rate_in_per_1k: decimal.Decimal
+    rate_out_per_1k: decimal.Decimal
+    context_window_tokens: int
+    max_output_tokens: int
+    contract_sha256: str
+    display_name: str = ""
+    contract_version: int = 1
+    retrieved_at: str = ""
+    evidence_sha256: str = ""
+    source_urls: tuple[str, ...] = ()
+    source_path: str = ""
+
+
+def load_provider_contract_identity(path: str) -> ProviderContractIdentity:
+    """Read the few fields the runner must pin; anything missing is fatal."""
+    raw = Path(path).read_bytes()
+    try:
+        body = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise AcceptanceError("provider contract is not valid JSON") from exc
+    try:
+        provider = body["provider"]
+        model = body["model"]
+        rates = body["rates_yuan_per_million"]
+        base_url = str(provider["base_url"]).rstrip("/")
+        chat_path = str(provider["chat_completions_path"])
+        api_model_id = str(model["api_model_id"])
+        rate_in = _strict_decimal(str(rates["input"]), "contract input rate")
+        rate_out = _strict_decimal(str(rates["output"]), "contract output rate")
+        context_tokens = int(model["context_window_tokens"])
+        output_tokens = int(model["max_output_tokens"])
+        contract_version = int(body.get("contract_version", 1))
+        display_name = str(provider["display_name"])
+        evidence = body["evidence"]
+        retrieved_at = str(evidence["retrieved_at"])
+        evidence_sha256 = str(evidence["content_sha256"])
+        source_urls = tuple(str(url) for url in evidence["source_urls"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise AcceptanceError(f"provider contract is incomplete: {exc}") from exc
+    if not chat_path.endswith("/chat/completions"):
+        raise AcceptanceError("provider contract chat path must end in /chat/completions")
+    if rate_in <= 0 or rate_out <= 0:
+        raise AcceptanceError("provider contract rates must be positive")
+    return ProviderContractIdentity(
+        provider_id=str(provider["id"]),
+        base_url=base_url,
+        sdk_base_url=base_url + chat_path[: -len("/chat/completions")],
+        endpoint=base_url + chat_path,
+        api_model_id=api_model_id,
+        rate_in_per_1k=rate_in / decimal.Decimal(1000),
+        rate_out_per_1k=rate_out / decimal.Decimal(1000),
+        context_window_tokens=context_tokens,
+        max_output_tokens=output_tokens,
+        contract_sha256=hashlib.sha256(raw).hexdigest(),
+        display_name=display_name,
+        contract_version=contract_version,
+        retrieved_at=retrieved_at,
+        evidence_sha256=evidence_sha256,
+        source_urls=source_urls,
+        source_path=os.path.realpath(path),
+    )
+
+
+def _acceptance_authorization(model: str, input_cap: int, rate_in: decimal.Decimal, rate_out: decimal.Decimal, contract: Optional[ProviderContractIdentity] = None) -> dict[str, Any]:
+    if contract is not None:
+        return {
+            "acceptance_mode": True,
+            "authorization_version": 3,
+            "input_admission_estimate_cap": input_cap,
+            "input_admission_estimator": "utf8-bytes-plus-heuristic-framing-v1",
+            "rate_in_yuan_per_1k": float(rate_in),
+            "rate_out_yuan_per_1k": float(rate_out),
+            "model_snapshot": model,
+            "provider_id": contract.provider_id,
+            "endpoint": contract.endpoint,
+            "contract_sha256": contract.contract_sha256,
+            "pricing_source": f"frozen-contract:{contract.retrieved_at}",
+            "verified_model_context": {
+                "snapshot_id": model,
+                "context_window_tokens": contract.context_window_tokens,
+                "max_output_tokens": contract.max_output_tokens,
+                "source_urls": list(contract.source_urls),
+                "source_version": (
+                    f"{contract.display_name} frozen provider contract v{contract.contract_version} "
+                    f"retrieved {contract.retrieved_at} (evidence sha256 {contract.evidence_sha256})"
+                ),
+                "contract_sha256": contract.contract_sha256,
+                "provider_id": contract.provider_id,
+                "endpoint": contract.endpoint,
+            },
+        }
     return {
         "acceptance_mode": True,
         "authorization_version": 2,
@@ -1413,6 +1538,7 @@ def read_ledger_state(
     expected_input_cap: Optional[int] = None,
     expected_rate_in: Optional[decimal.Decimal] = None,
     expected_rate_out: Optional[decimal.Decimal] = None,
+    provider_contract: Optional[ProviderContractIdentity] = None,
 ) -> LedgerState:
     """Read the existing ledger under its stable lock; never create or mutate it."""
     lock_path = path + ".lock"
@@ -1529,7 +1655,9 @@ def read_ledger_state(
     if authorization is not None:
         if not all(value is not None for value in (expected_model, expected_input_cap, expected_rate_in, expected_rate_out)):
             raise AcceptanceError("runner cannot verify existing cost-ledger authorization")
-        expected = _acceptance_authorization(expected_model, expected_input_cap, expected_rate_in, expected_rate_out)
+        expected = _acceptance_authorization(
+            expected_model, expected_input_cap, expected_rate_in, expected_rate_out, provider_contract
+        )
         if authorization != expected:
             raise AcceptanceError("existing cost-ledger authorization differs from the runner config")
     return LedgerState(
@@ -1597,10 +1725,18 @@ def load_real_config(
     version_id = env.get("MVP_REAL_ACCEPTANCE_VERSION_ID", "").strip()
     version = env.get("MVP_REAL_ACCEPTANCE_VERSION", "").strip()
     model = env.get("MVP_REAL_ACCEPTANCE_MODEL", "").strip()
+    contract_path = env.get("MVP_ACCEPTANCE_PROVIDER_CONTRACT", "").strip()
+    provider_contract = None
+    if contract_path:
+        if not os.path.isabs(contract_path) or not os.path.isfile(contract_path):
+            raise AcceptanceError("MVP_ACCEPTANCE_PROVIDER_CONTRACT must be a readable absolute file")
+        provider_contract = load_provider_contract_identity(contract_path)
     if not package_id or not version_id or not version:
         raise AcceptanceError("exact published package id, version id, and version are required")
-    if model != ACCEPTANCE_MODEL:
-        raise AcceptanceError("real acceptance requires the verified model snapshot gpt-4o-2024-08-06")
+    expected_model = provider_contract.api_model_id if provider_contract is not None else ACCEPTANCE_MODEL
+    if model != expected_model:
+        suffix = "the frozen provider contract" if provider_contract is not None else "gpt-4o-2024-08-06"
+        raise AcceptanceError(f"real acceptance requires the verified model snapshot from {suffix}")
     rate_in = _strict_decimal(env.get("MVP_REAL_ACCEPTANCE_RATE_IN_YUAN_PER_1K", ""), "runner input rate")
     rate_out = _strict_decimal(env.get("MVP_REAL_ACCEPTANCE_RATE_OUT_YUAN_PER_1K", ""), "runner output rate")
     try:
@@ -1650,12 +1786,20 @@ def load_real_config(
     if not os.path.isabs(manifest_path):
         raise AcceptanceError("MVP_ACCEPTANCE_SOURCE_MANIFEST must be absolute")
     backend_pid = _parse_pid(env.get("MVP_BACKEND_PID", ""), "MVP_BACKEND_PID")
+    if provider_contract is not None:
+        if provider_contract.api_model_id != model:
+            raise AcceptanceError("runner model differs from the frozen provider contract")
+        if provider_contract.rate_in_per_1k != rate_in or provider_contract.rate_out_per_1k != rate_out:
+            raise AcceptanceError("runner rates differ from the frozen provider contract")
+        if input_cap > provider_contract.context_window_tokens:
+            raise AcceptanceError("runner input cap exceeds the contract context window")
     ledger_identity = {
         "path": ledger_path,
         "model": model,
         "rate_in": rate_in,
         "rate_out": rate_out,
         "input_cap": input_cap,
+        "provider_contract": provider_contract,
     }
     verify_process_identity(
         env,
@@ -1676,6 +1820,7 @@ def load_real_config(
         expected_input_cap=input_cap,
         expected_rate_in=rate_in,
         expected_rate_out=rate_out,
+        provider_contract=provider_contract,
     )
     if ledger.pending_entries:
         raise AcceptanceError("cost ledger contains unsettled provider reservations; refusing concurrent or ambiguous work")
@@ -1700,6 +1845,7 @@ def load_real_config(
         source_manifest=manifest_path,
         database_url=database_url,
         backend_pid=backend_pid,
+        provider_contract=provider_contract,
     )
     return config, ledger
 
@@ -1975,6 +2121,7 @@ class PlayerApiDriver:
             expected_input_cap=self.config.input_cap,
             expected_rate_in=self.config.rate_in,
             expected_rate_out=self.config.rate_out,
+            provider_contract=self.config.provider_contract,
         )
         if state.ledger_id != self.ledger_id:
             raise AcceptanceError("shared ledger identity changed during the run; stopping before another turn")
@@ -2312,6 +2459,7 @@ def run_real_acceptance(env: Mapping[str, str]) -> dict[str, Any]:
                 expected_input_cap=config.input_cap,
                 expected_rate_in=config.rate_in,
                 expected_rate_out=config.rate_out,
+                provider_contract=config.provider_contract,
             )
             ledger_identity_stable = final_ledger.ledger_id == initial_ledger.ledger_id
             ledger_has_no_pending = final_ledger.pending_entries == 0

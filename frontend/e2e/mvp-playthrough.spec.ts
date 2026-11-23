@@ -75,5 +75,40 @@ test.describe('real MVP player playthrough', () => {
     expect(turnPosts[5]).toMatchObject({ structured_action: {
       action_type: 'talk', params: { target_npc_id: expect.any(String), evidence_lore_id: 'formation_flaw_evidence' },
     } });
+
+    // R1 gate: the quest declared by the published schema-4 document must be
+    // consumed by the real backend and reach the owner-only projection the
+    // browser can read. This is a real request through the Next server, never a
+    // mocked business response, and plot-beat markers stay out of it.
+    const accessToken = await page.evaluate(() => window.localStorage.getItem('access_token'));
+    expect(accessToken).toBeTruthy();
+    const affordances = await page.request.get(
+      `${process.env.PLAYWRIGHT_BASE_URL ?? 'http://127.0.0.1:3005'}/sessions/${sessionId}/action-affordances`,
+      { headers: { Authorization: `Bearer ${accessToken}` } },
+    );
+    expect(affordances.ok()).toBeTruthy();
+    const projection = (await affordances.json()) as {
+      engine_rules_version?: number;
+      quests?: Array<{
+        id: string;
+        name: string;
+        completed: boolean;
+        steps: Array<{ id: string; name: string | null; completed: boolean }>;
+      }>;
+      plot_beats_fired?: unknown;
+    };
+    expect(projection.engine_rules_version).toBe(3);
+    expect(projection.quests).toEqual([
+      {
+        id: 'submit_token_quest',
+        name: '送达试炼令牌',
+        steps: [
+          { id: 'reach_plaza', name: null, completed: true },
+          { id: 'reach_peak', name: null, completed: true },
+        ],
+        completed: true,
+      },
+    ]);
+    expect(projection.plot_beats_fired).toBeUndefined();
   });
 });

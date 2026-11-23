@@ -167,6 +167,7 @@ class StepKind:
     ENVIRONMENT_INTERRUPT = "environment_interrupt"
     PLAYER_CONTINUOUS_COMPLETE = "player_continuous_complete"
     CONTENT_RULE_FIRE = "content_rule_fire"
+    CONTENT_PLOT_BEAT_FIRE = "content_plot_beat_fire"
     NPC_WAIT_COMPLETE = "npc_wait_complete"
 
     ALL = frozenset(
@@ -178,6 +179,7 @@ class StepKind:
             ENVIRONMENT_INTERRUPT,
             PLAYER_CONTINUOUS_COMPLETE,
             CONTENT_RULE_FIRE,
+            CONTENT_PLOT_BEAT_FIRE,
             NPC_WAIT_COMPLETE,
         }
     )
@@ -591,6 +593,11 @@ class WorkingState:
     subject_knowledge: Dict[str, Any] = field(default_factory=dict)
     npc_beliefs: Dict[str, Any] = field(default_factory=dict)
     terminal_outcome: Optional[Dict[str, Any]] = None
+    # Rules 3 (§ design/content-v1-rules3-contract.md): quest id -> step ids
+    # completed in declared order; plot beat id -> the tick it fired. Rules 1/2
+    # bundles never touch these fields.
+    quest_progress: Dict[str, Any] = field(default_factory=dict)
+    plot_beats_fired: Dict[str, Any] = field(default_factory=dict)
 
     def copy(self) -> "WorkingState":
         """Deep-enough copy: the advance must never mutate its input."""
@@ -617,6 +624,8 @@ class WorkingState:
             subject_knowledge=copy.deepcopy(self.subject_knowledge),
             npc_beliefs=copy.deepcopy(self.npc_beliefs),
             terminal_outcome=copy.deepcopy(self.terminal_outcome),
+            quest_progress=copy.deepcopy(self.quest_progress),
+            plot_beats_fired=copy.deepcopy(self.plot_beats_fired),
         )
 
     def route_key(self, from_code: str, to_code: str) -> str:

@@ -68,6 +68,16 @@ class CompiledRule:
 
 
 @dataclass(frozen=True)
+class CompiledPlotBeat:
+    """One declarative plot beat the rules-3 kernel may fire exactly once."""
+
+    id: str
+    trigger: CompiledTrigger
+    effects: tuple
+    visibility: str
+
+
+@dataclass(frozen=True)
 class CompiledContentRulesData:
     binding_hash: str
     world: Mapping[str, Any]
@@ -90,6 +100,10 @@ class CompiledContentRulesData:
     outcomes: Mapping[str, Mapping[str, Any]] = MappingProxyType({})
     abilities: Tuple[Mapping[str, Any], ...] = ()
     events: Tuple[Mapping[str, Any], ...] = ()
+    # Schema 4 / engine rules 3 additions. Empty for rules 1/2 bundles, where
+    # these objects stay inert exactly as they were before.
+    quests: Tuple[Mapping[str, Any], ...] = ()
+    plot_beats: Tuple["CompiledPlotBeat", ...] = ()
 
     def location_ids(self) -> frozenset[str]:
         return frozenset(self.locations)
@@ -388,7 +402,9 @@ def build_compiled_rules(
     engine_rules_version: int = 1,
 ) -> CompiledContentRulesData:
     """Build a deeply immutable execution model from the canonical runtime bundle."""
-    if engine_rules_version not in (1, 2):
+    if type(engine_rules_version) is not int or engine_rules_version not in (1, 2, 3):
+        # ``type(...) is int`` keeps bools and floats out: True == 1 and 2.0 == 2
+        # would otherwise be reinterpreted as a supported version.
         raise _unsupported("engine_rules_version", f"unsupported engine rules version {engine_rules_version!r}")
     if not isinstance(runtime_bundle, Mapping):
         raise ContentV2Error("CONTENT_TYPE_ERROR", "runtime_bundle", "expected a mapping")
@@ -579,6 +595,21 @@ def build_compiled_rules(
                     f"initial belief references unknown character {belief.get('npc_id')!r}",
                 )
 
+    if engine_rules_version >= 3:
+        compiled_quests = _compile_quests(bundle.get("quests", []), locations=locations)
+        compiled_plot_beats = _compile_plot_beats(
+            bundle.get("plot_beats", []),
+            locations=locations,
+            characters=characters,
+            declared_flags=declared_flags,
+            authorized_actions=authorized_actions,
+        )
+    else:
+        # Rules 1/2 keep the pre-rules-3 meaning: these sections are carried in
+        # the frozen bundle but never executed.
+        compiled_quests = ()
+        compiled_plot_beats = ()
+
     data = CompiledContentRulesData(
         binding_hash=str(binding_hash),
         world=_freeze(world),
@@ -600,8 +631,180 @@ def build_compiled_rules(
         outcomes=_freeze(outcomes),
         abilities=tuple(_freeze(entry) for entry in abilities),
         events=tuple(_freeze(entry) for entry in events),
+        quests=compiled_quests,
+        plot_beats=compiled_plot_beats,
     )
     return data
+
+
+_PLOT_BEAT_VISIBILITIES = frozenset({"hidden", "conditional", "revealed"})
+
+
+def _compile_quests(raw_quests: Any, *, locations: Mapping[str, Any]) -> Tuple[Mapping[str, Any], ...]:
+    """Compile declared-order quest steps; unknown objects fail closed."""
+    if not isinstance(raw_quests, (list, tuple)):
+        raise _unsupported("quests", "quests must be a list")
+    compiled: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    for index, raw_quest in enumerate(raw_quests):
+        path = f"quests.{index}"
+        quest = _fields(raw_quest, path=path)
+        unknown = set(quest) - {"id", "name", "description", "steps"}
+        if unknown:
+            raise _unsupported(path, f"unknown fields: {sorted(unknown)}")
+        quest_id = quest.get("id")
+        if not isinstance(quest_id, str) or not _RULE_ID.fullmatch(quest_id):
+            raise _unsupported(f"{path}.id", f"invalid quest id {quest_id!r}")
+        if quest_id in seen_ids:
+            raise _unsupported(f"{path}.id", f"duplicate quest id {quest_id!r}")
+        seen_ids.add(quest_id)
+        raw_steps = quest.get("steps")
+        if not isinstance(raw_steps, (list, tuple)) or not raw_steps:
+            raise _unsupported(f"{path}.steps", "quest must declare at least one step")
+        steps: list[dict[str, Any]] = []
+        step_ids: set[str] = set()
+        for step_index, raw_step in enumerate(raw_steps):
+            step_path = f"{path}.steps.{step_index}"
+            step = _fields(raw_step, path=step_path)
+            unknown = set(step) - {"id", "location_id"}
+            if unknown:
+                raise _unsupported(step_path, f"unknown fields: {sorted(unknown)}")
+            step_id = step.get("id")
+            if not isinstance(step_id, str) or not _RULE_ID.fullmatch(step_id):
+                raise _unsupported(f"{step_path}.id", f"invalid quest step id {step_id!r}")
+            if step_id in step_ids:
+                raise _unsupported(f"{step_path}.id", f"duplicate quest step id {step_id!r}")
+            step_ids.add(step_id)
+            location_id = step.get("location_id")
+            if location_id not in locations:
+                raise _unsupported(f"{step_path}.location_id", f"unknown location {location_id!r}")
+            steps.append({"id": step_id, "location_id": location_id})
+        compiled.append({"id": quest_id, "name": str(quest.get("name") or ""), "steps": steps})
+    return tuple(_freeze(entry) for entry in compiled)
+
+
+def _compile_plot_beats(
+    raw_beats: Any,
+    *,
+    locations: Mapping[str, Any],
+    characters: Mapping[str, Any],
+    declared_flags: Mapping[str, Any],
+    authorized_actions: set[str],
+) -> Tuple[CompiledPlotBeat, ...]:
+    """Compile restricted plot beats: closed triggers, declared flags only."""
+    if not isinstance(raw_beats, (list, tuple)):
+        raise _unsupported("plot_beats", "plot_beats must be a list")
+    compiled: list[CompiledPlotBeat] = []
+    seen_ids: set[str] = set()
+    for index, raw_beat in enumerate(raw_beats):
+        path = f"plot_beats.{index}"
+        beat = _fields(raw_beat, path=path)
+        unknown = set(beat) - {"id", "name", "description", "trigger", "effects", "visibility"}
+        if unknown:
+            raise _unsupported(path, f"unknown fields: {sorted(unknown)}")
+        beat_id = beat.get("id")
+        if not isinstance(beat_id, str) or not _RULE_ID.fullmatch(beat_id):
+            raise _unsupported(f"{path}.id", f"invalid plot beat id {beat_id!r}")
+        if beat_id in seen_ids:
+            raise _unsupported(f"{path}.id", f"duplicate plot beat id {beat_id!r}")
+        seen_ids.add(beat_id)
+        trigger = _compile_plot_beat_trigger(
+            beat.get("trigger"),
+            path=f"{path}.trigger",
+            locations=locations,
+            characters=characters,
+            authorized_actions=authorized_actions,
+        )
+        raw_effects = beat.get("effects")
+        if not isinstance(raw_effects, (list, tuple)) or not raw_effects:
+            raise _unsupported(f"{path}.effects", "plot beat must declare at least one effect")
+        effects = []
+        for effect_index, raw_effect in enumerate(raw_effects):
+            effect = compile_effect(raw_effect, engine_rules_version=3)
+            if effect[0] != "flag_set":
+                raise _unsupported(
+                    f"{path}.effects.{effect_index}",
+                    "plot beats may only set declared flags",
+                )
+            flag_key = dict(effect[1]).get("key")
+            if flag_key not in declared_flags:
+                raise _unsupported(
+                    f"{path}.effects.{effect_index}.key",
+                    f"flag {flag_key!r} is not declared",
+                )
+            effects.append(effect)
+        visibility = beat.get("visibility", "conditional")
+        if visibility not in _PLOT_BEAT_VISIBILITIES:
+            raise _unsupported(f"{path}.visibility", f"unknown plot beat visibility {visibility!r}")
+        compiled.append(
+            CompiledPlotBeat(
+                id=beat_id,
+                trigger=trigger,
+                effects=tuple(effects),
+                visibility=visibility,
+            )
+        )
+    return tuple(compiled)
+
+
+def _compile_plot_beat_trigger(
+    raw_trigger: Any,
+    *,
+    path: str,
+    locations: Mapping[str, Any],
+    characters: Mapping[str, Any],
+    authorized_actions: set[str],
+) -> CompiledTrigger:
+    """Compile one restricted plot-beat trigger; never guess a phase."""
+    trigger = _fields(raw_trigger, path=path)
+    trigger_type = trigger.get("type")
+    if trigger_type == "on_time_crossed":
+        unknown = set(trigger) - {"type", "due_tick", "phase"}
+        if unknown:
+            raise _unsupported(path, f"unknown fields: {sorted(unknown)}")
+        due_tick = trigger.get("due_tick")
+        if isinstance(due_tick, bool) or not isinstance(due_tick, int) or due_tick < 1:
+            raise _unsupported(f"{path}.due_tick", "due_tick must be an integer >= 1")
+        phase_name = trigger.get("phase", "environment")
+        phase = _PHASE_BY_NAME.get(phase_name)
+        if phase is None:
+            raise _unsupported(f"{path}.phase", f"unknown trigger phase {phase_name!r}")
+        return CompiledTrigger(
+            kind="on_time_crossed",
+            due_tick=due_tick,
+            phase=phase,
+            action=None,
+            actor=None,
+            location=None,
+        )
+    if trigger_type == "on_action_completed":
+        unknown = set(trigger) - {"type", "action", "actor", "location"}
+        if unknown:
+            raise _unsupported(path, f"unknown fields: {sorted(unknown)}")
+        action = trigger.get("action")
+        actor = trigger.get("actor")
+        if action not in authorized_actions or not isinstance(actor, str):
+            raise _unsupported(path, "invalid on_action_completed trigger")
+        if actor != "player" and actor not in characters:
+            raise _unsupported(f"{path}.actor", f"unknown actor {actor!r}")
+        location = trigger.get("location")
+        if location is not None and location not in locations:
+            raise _unsupported(f"{path}.location", f"unknown location {location!r}")
+        if actor == "player":
+            phase = 4
+        elif action in {"take", "use"}:
+            phase = 3
+        else:
+            phase = 2
+        return CompiledTrigger(
+            kind="on_action_completed",
+            due_tick=None,
+            phase=phase,
+            action=action,
+            actor=actor,
+            location=location,
+        )
+    raise _unsupported(f"{path}.type", f"unknown trigger type {trigger_type!r}")
 
 
 def _check_rules_v2_condition_args(
@@ -675,6 +878,7 @@ __all__ = [
     "CurrentPlanState",
     "CompiledTrigger",
     "CompiledRule",
+    "CompiledPlotBeat",
     "CompiledContentRulesData",
     "build_compiled_rules",
     "compile_condition",

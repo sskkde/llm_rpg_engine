@@ -1,4 +1,4 @@
-"""Owner-only read projection for rules-2 structured player-action controls."""
+"""Owner-only read projection for versioned structured player-action controls."""
 
 from pathlib import Path
 from uuid import uuid4
@@ -75,7 +75,8 @@ def _make_player(db, label: str):
     return user.id, {"Authorization": f"Bearer {token}"}
 
 
-def test_rules2_affordances_are_owner_only_allowlisted_and_read_only(committed_affordance_api):
+def test_rules3_affordances_are_owner_only_allowlisted_and_read_only(committed_affordance_api):
+    """The shipped chapter now binds rules 3; the projection stays allowlisted."""
     client, db = committed_affordance_api
     from llm_rpg.core.content_publish_service import publish_content_pack_version
     from llm_rpg.core.playthrough_instance_service import create_content_v1_instance
@@ -119,7 +120,7 @@ def test_rules2_affordances_are_owner_only_allowlisted_and_read_only(committed_a
     body = response.json()
     assert body["enabled"] is True
     assert body["runtime_mode"] == "content_v1"
-    assert body["engine_rules_version"] == 2
+    assert body["engine_rules_version"] == 3
     assert body["location"] == {"location_id": scriptorium.id, "name": "藏书阁"}
     assert body["interactions"] == [
         {"id": "formation_archive", "name": "阵法档案", "action": "inspect"}

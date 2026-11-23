@@ -49,7 +49,9 @@ class LLMCallLog(BaseModel):
     input_hash: str = ""
     prompt_content: str = ""
     response_content: str = ""
-    model: str = ""
+    # None means "no model answered"; an error log must not claim the configured
+    # model, because the paid-acceptance identity check reads this column.
+    model: Optional[str] = None
     provider: str = ""
     latency_ms: int = 0
     input_tokens: int = 0
@@ -62,6 +64,31 @@ class LLMCallLog(BaseModel):
 class StreamingNotSupportedError(Exception):
     """Raised when the LLM provider does not support streaming generation."""
     pass
+
+
+def _flatten_openai_usage(usage: Any) -> Dict[str, int]:
+    """Flatten an OpenAI-compatible usage object into plain integer counts.
+
+    The frozen contract names the fields it bills, so the adapter must not drop
+    the cache and reasoning detail objects: they are flattened to
+    ``cached_tokens`` / ``reasoning_tokens`` when the provider reports them.
+    """
+    if usage is None:
+        return {}
+    flattened: Dict[str, int] = {}
+    for name in ("prompt_tokens", "completion_tokens", "total_tokens"):
+        value = getattr(usage, name, None)
+        if isinstance(value, int) and not isinstance(value, bool):
+            flattened[name] = value
+    for detail_name, field in (
+        ("prompt_tokens_details", "cached_tokens"),
+        ("completion_tokens_details", "reasoning_tokens"),
+    ):
+        detail = getattr(usage, detail_name, None)
+        value = getattr(detail, field, None) if detail is not None else None
+        if isinstance(value, int) and not isinstance(value, bool):
+            flattened[field] = value
+    return flattened
 
 
 class LLMProvider(ABC):
@@ -155,15 +182,7 @@ class OpenAIProvider(LLMProvider):
         return LLMResponse(
             content=response.choices[0].message.content or "",
             model=response.model,
-            usage=(
-                {
-                    "prompt_tokens": response.usage.prompt_tokens,
-                    "completion_tokens": response.usage.completion_tokens,
-                    "total_tokens": response.usage.total_tokens,
-                }
-                if response.usage is not None
-                else {}
-            ),
+            usage=_flatten_openai_usage(response.usage),
             finish_reason=response.choices[0].finish_reason or "stop",
         )
     
@@ -514,6 +533,14 @@ class LLMService:
         provider_model = getattr(self._provider, "model", None)
         provider_type = self._provider.__class__.__name__
         provider_base_url = getattr(self._provider, "base_url", None)
+        # One immutable contract snapshot per dispatch: reservation, authorization
+        # and settlement must never read different versions of the file.
+        try:
+            from ..core.provider_contract import ProviderContractError, contract_from_env
+
+            contract_snapshot = contract_from_env()
+        except ProviderContractError as exc:
+            raise CostLedgerError(exc.code, exc.message) from exc
         configured_timeout = (
             getattr(self._provider, "timeout", None)
             if timeout_override is _TIMEOUT_UNSET
@@ -524,12 +551,20 @@ class LLMService:
         remaining_provider_timeout(configured_timeout)
         ledger = ledger_from_env()
         if ledger is None:
-            return ledger, None, None, None, configured_timeout
+            if contract_snapshot is not None:
+                # A frozen contract authorizes paid identity/billing; without a
+                # ledger nothing would bound the spend, so refuse instead.
+                raise CostLedgerError(
+                    "COST_LEDGER_REQUIRED",
+                    "a frozen provider contract requires COST_LEDGER_PATH to bound spending",
+                )
+            return ledger, None, None, None, configured_timeout, None
 
         input_estimate_cap, rate_in, rate_out = frozen_dispatch_rates(
             provider_model,
             provider_type=provider_type,
             provider_base_url=provider_base_url,
+            contract=contract_snapshot,
         )
         input_estimate = chat_input_admission_estimate(messages)
         if input_estimate > input_estimate_cap:
@@ -539,7 +574,9 @@ class LLMService:
             )
 
         acceptance = acceptance_mode_enabled()
-        model_context = verified_model_context(provider_model) if acceptance else None
+        model_context = (
+            verified_model_context(provider_model, contract=contract_snapshot) if acceptance else None
+        )
         if acceptance:
             if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or max_tokens <= 0:
                 raise CostLedgerError("COST_LEDGER_AMOUNT", "max_tokens must be a positive integer")
@@ -549,8 +586,18 @@ class LLMService:
                     f"requested max_tokens {max_tokens} exceeds verified snapshot limit {model_context['max_output_tokens']}",
                 )
             input_tokens_budgeted = model_context["context_window_tokens"]
+            output_tokens_budgeted = max_tokens
+            if (
+                contract_snapshot is not None
+                and contract_snapshot.reasoning_tokens_included is False
+                and contract_snapshot.max_reasoning_tokens
+            ):
+                # Reasoning is billed on top of the visible output, so the
+                # reservation must cover both caps.
+                output_tokens_budgeted = max_tokens + contract_snapshot.max_reasoning_tokens
         else:
             input_tokens_budgeted = input_estimate
+            output_tokens_budgeted = max_tokens
 
         # Keep the old authorization shape for non-acceptance ledgers so those
         # deployments retain their existing byte-estimate behavior. Acceptance
@@ -566,6 +613,16 @@ class LLMService:
                 "model_snapshot": model_context["snapshot_id"],
                 "verified_model_context": model_context,
             }
+            if contract_snapshot is not None:
+                # Version 3 binds the ledger to the exact frozen contract:
+                # provider, endpoint, model, rates and the contract digest.
+                authorization.update({
+                    "authorization_version": 3,
+                    "provider_id": contract_snapshot.provider_id,
+                    "endpoint": contract_snapshot.endpoint,
+                    "contract_sha256": contract_snapshot.contract_sha256,
+                    "pricing_source": f"frozen-contract:{contract_snapshot.retrieved_at}",
+                })
         else:
             authorization = {
                 "acceptance_mode": False,
@@ -577,13 +634,18 @@ class LLMService:
         reservation_id = reserve_for_dispatch(
             ledger,
             input_tokens_upper=input_tokens_budgeted,
-            max_output_tokens=max_tokens,
+            max_output_tokens=output_tokens_budgeted,
             rate_in_yuan_per_1k=rate_in,
             rate_out_yuan_per_1k=rate_out,
             purpose=purpose,
             authorization=authorization,
+            min_charge_yuan=(
+                contract_snapshot.min_charge_yuan
+                if contract_snapshot is not None and contract_snapshot.min_charge_yuan
+                else 0.0
+            ),
         )
-        return ledger, reservation_id, rate_in, rate_out, configured_timeout
+        return ledger, reservation_id, rate_in, rate_out, configured_timeout, contract_snapshot
 
     @staticmethod
     def _remaining_dispatch_timeout(configured_timeout, ledger, reservation_id):
@@ -715,9 +777,14 @@ class LLMService:
         prompt_content = "\n".join(f"{m.role}: {m.content}" for m in messages)
         input_hash = self._compute_input_hash(prompt_content)
         
-        from ..core.cost_ledger import CostLedgerError, acceptance_mode_enabled, actual_cost_yuan
+        from ..core.cost_ledger import (
+            CostLedgerError,
+            acceptance_mode_enabled,
+            actual_cost_yuan,
+            actual_cost_yuan_from_contract,
+        )
 
-        ledger, reservation_id, rate_in, rate_out, configured_timeout = self._prepare_provider_dispatch(
+        ledger, reservation_id, rate_in, rate_out, configured_timeout, contract = self._prepare_provider_dispatch(
             messages,
             max_tokens,
             purpose=f"llm_generate:{template_id or 'adhoc'}:{session_id or 'none'}:{turn_no}",
@@ -744,7 +811,10 @@ class LLMService:
                 else await provider_call
             )
             if ledger is not None and reservation_id is not None:
-                if acceptance_mode_enabled() and response.model != getattr(self._provider, "model", None):
+                # A frozen provider contract owns the identity and usage mapping;
+                # without one the legacy exact-model check still applies.
+                from ..core.provider_contract import ProviderContractError, normalize_usage
+                if contract is None and acceptance_mode_enabled() and response.model != getattr(self._provider, "model", None):
                     settlement_attempted = True
                     ledger.settle(
                         reservation_id,
@@ -755,11 +825,32 @@ class LLMService:
                         "COST_LEDGER_MODEL_MISMATCH",
                         "provider response model differs from the exact acceptance model",
                     )
-                actual = actual_cost_yuan(
-                    response.usage,
-                    rate_in_yuan_per_1k=rate_in,
-                    rate_out_yuan_per_1k=rate_out,
-                )
+                if contract is not None and response.model not in contract.response_model_ids:
+                    settlement_attempted = True
+                    ledger.settle(
+                        reservation_id,
+                        None,
+                        block_reason="provider_response_model_mismatch",
+                    )
+                    raise CostLedgerError(
+                        "COST_LEDGER_MODEL_MISMATCH",
+                        "provider response model is outside the frozen contract mapping",
+                    )
+                actual = None
+                if contract is not None:
+                    try:
+                        billed_usage = normalize_usage(response.usage or {}, contract)
+                    except ProviderContractError as exc:
+                        settlement_attempted = True
+                        ledger.settle(reservation_id, None, block_reason="provider_usage_unknown")
+                        raise CostLedgerError(exc.code, exc.message) from exc
+                    actual = actual_cost_yuan_from_contract(billed_usage, contract=contract)
+                else:
+                    actual = actual_cost_yuan(
+                        response.usage,
+                        rate_in_yuan_per_1k=rate_in,
+                        rate_out_yuan_per_1k=rate_out,
+                    )
                 settlement_attempted = True
                 ledger.settle(reservation_id, actual)
             
@@ -791,6 +882,16 @@ class LLMService:
             
             return response
             
+        except (asyncio.CancelledError, GeneratorExit):
+            # Cancellation and generator close are not ``Exception`` subclasses.
+            # The dispatch may have reached the provider, so the reservation must
+            # be settled as unknown before the cancellation propagates.
+            if ledger is not None and reservation_id is not None and not settlement_attempted:
+                try:
+                    ledger.settle(reservation_id, None)
+                except Exception:
+                    logger.exception("Unable to persist unknown provider usage after cancellation")
+            raise
         except Exception as e:
             # Calculate latency even on error
             latency_ms = int((time.time() - start_time) * 1000)
@@ -802,7 +903,9 @@ class LLMService:
                 except Exception:
                     logger.exception("Unable to persist unknown provider usage; reservation remains fail-closed")
             
-            # Create error log
+            # Create error log. No model answered, so the audit must not claim
+            # the configured model name: a paid-acceptance identity check reads
+            # this column and would otherwise certify a response that never came.
             log = LLMCallLog(
                 session_id=session_id,
                 turn_no=turn_no,
@@ -810,7 +913,7 @@ class LLMService:
                 input_hash=input_hash,
                 prompt_content=prompt_content[:1000],
                 response_content="",
-                model=getattr(self._provider, 'model', 'unknown'),
+                model=None,
                 provider=self._provider.__class__.__name__,
                 latency_ms=latency_ms,
                 error=str(e),
@@ -849,7 +952,7 @@ class LLMService:
         # Prepare prompt for hashing
         prompt_content = "\n".join(f"{m.role}: {m.content}" for m in messages)
         input_hash = self._compute_input_hash(prompt_content)
-        ledger, reservation_id, _, _, configured_timeout = self._prepare_provider_dispatch(
+        ledger, reservation_id, _, _, configured_timeout, _contract = self._prepare_provider_dispatch(
             messages,
             max_tokens,
             purpose=f"llm_stream:{template_id or 'adhoc'}:{session_id or 'none'}:{turn_no}",
@@ -952,7 +1055,7 @@ class LLMService:
         """
         if self._provider is None:
             raise ValueError("No LLM provider configured")
-        ledger, reservation_id, _, _, configured_timeout = self._prepare_provider_dispatch(
+        ledger, reservation_id, _, _, configured_timeout, _contract = self._prepare_provider_dispatch(
             messages,
             max_tokens,
             purpose=f"llm_stream_generate:{template_id or 'adhoc'}:{session_id or 'none'}:{turn_no}",

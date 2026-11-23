@@ -243,6 +243,7 @@ PG_GATE_FILES=(
   tests/integration/test_turn_postgres_foundation.py
   tests/integration/test_turn_time_simulation_postgres.py
   tests/integration/test_content_runtime_postgres.py
+  tests/integration/test_quest_plotbeat_postgres.py
   tests/integration/test_turn_session_writer_locking.py
   tests/integration/test_pgvector_extension.py
 )
@@ -277,6 +278,17 @@ run_pg_gate() {
     export PHASE1_REQUIRE_POSTGRES=1
     export DATABASE_URL="$PHASE1_TEST_DATABASE_URL"
     "$BACKEND_PYTHON" -m pytest -q --junitxml="$EVIDENCE_DIR/postgres.xml" "${PG_GATE_FILES[@]}"
+  )
+}
+
+run_pg_full_suite() {
+  (
+    cd "$BACKEND_DIR"
+    configure_isolated_backend_test_env
+    export PHASE1_TEST_DATABASE_URL="${PHASE1_TEST_DATABASE_URL:?validated PostgreSQL test DSN is required}"
+    export PHASE1_REQUIRE_POSTGRES=1
+    export DATABASE_URL='sqlite:///:memory:'
+    "$BACKEND_PYTHON" -m pytest -q --junitxml="$EVIDENCE_DIR/backend-pg-full.xml"
   )
 }
 
@@ -357,9 +369,16 @@ if [[ "$DETERMINISTIC_PHASE" == "static" ]]; then
 
   if ! run_stage postgres-migration run_pg_migration; then exit 1; fi
   if ! run_stage postgres-collect run_pg_collect; then exit 1; fi
-  if ! check_collection postgres 53 "$EVIDENCE_DIR/postgres-collect.log"; then exit 1; fi
+  if ! check_collection postgres 55 "$EVIDENCE_DIR/postgres-collect.log"; then exit 1; fi
   if ! run_stage postgres-required-gate run_pg_gate; then exit 1; fi
-  if ! check_junit postgres "$EVIDENCE_DIR/postgres.xml" 53 yes; then exit 1; fi
+  if ! check_junit postgres "$EVIDENCE_DIR/postgres.xml" 55 yes; then exit 1; fi
+
+  # R3: the whole backend suite with the real PostgreSQL DSN present, so every
+  # PostgreSQL-required gate actually executes instead of skipping. The PG-only
+  # fixture suites above stay the strict no-skip gate; this full run is where the
+  # historical SQLite/mock skips are still counted and classified.
+  if ! run_stage backend-pg-full-suite run_pg_full_suite; then exit 1; fi
+  if ! check_junit backend-pg-full "$EVIDENCE_DIR/backend-pg-full.xml" 4300 no; then exit 1; fi
 
   if ! run_stage frontend-lint run_frontend_lint; then exit 1; fi
   if ! run_stage frontend-tsc run_frontend_typecheck; then exit 1; fi

@@ -474,3 +474,29 @@ def test_event_delta_and_cognition_sequences_reference_processed_steps() -> None
         assert item.source_step_code == event.step_code
     assert result.events[0].step_code == departure.step_key
     assert result.deltas[0].step_code == departure.step_key
+
+
+def test_a_blocked_player_completion_step_refuses_the_action() -> None:
+    """Characterises the semantics R5 exposed.
+
+    Real sampling showed a ``use`` action whose content rule BLOCKED the
+    completion step: the advance reports REFUSED, so the action never counts as
+    completed and no ``on_action_completed`` outcome fires. This test pins that
+    behaviour so a later deliberate change (completed-vs-refused adjudication)
+    has a red/green baseline.
+    """
+
+    def block_player_completion(state, step, player_action):
+        if step.step_key == travel_step_key("player", StepKind.PLAYER_CONTINUOUS_COMPLETE, 5):
+            return StepEffect(status=StepStatus.BLOCKED, detail_code="test_blocked")
+        return StepEffect(status=StepStatus.APPLIED)
+
+    rules = FakeRules(effect_factory=block_player_completion)
+    result = WorldAdvancer(rules).advance(
+        state=rules.base.initial_state(),
+        player_action=_action(PlayerActionKind.IDLE, duration=5),
+        pending_steps=[],
+    )
+
+    assert result.player_result.status == PlayerActionStatus.REFUSED
+    assert result.player_result.detail_code == "test_blocked"

@@ -195,6 +195,8 @@ export interface TurnStatusResponse {
   turn_no?: number | null;
   request_fingerprint?: string | null;
   fact_deadline_at?: string | null;
+  /** Model actually persisted for a committed turn; null until one is recorded. */
+  model?: string | null;
   result?: Partial<TurnResponse> | null;
 }
 
@@ -206,6 +208,8 @@ export interface LatestTurnStatusResponse {
   turn_no?: number | null;
   request_fingerprint?: string | null;
   fact_deadline_at?: string | null;
+  /** Model actually persisted for a committed turn; null until one is recorded. */
+  model?: string | null;
   result?: Partial<TurnResponse> | null;
 }
 

@@ -31,8 +31,14 @@ def _chapter_rules() -> CompiledContentRules:
                 files[filename] = handle.read()
     pack = load_pack_from_files(files)
     compiled = compile_pack(pack)
-    rules = CompiledContentRules(build_compiled_rules(compiled.runtime_bundle, binding_hash=compiled.runtime_hash, engine_rules_version=2))
-    assert rules.data.engine_rules_version == 2
+    rules = CompiledContentRules(
+        build_compiled_rules(
+            compiled.runtime_bundle,
+            binding_hash=compiled.runtime_hash,
+            engine_rules_version=compiled.engine_rules_version,
+        )
+    )
+    assert rules.data.engine_rules_version == 3
     return rules
 
 

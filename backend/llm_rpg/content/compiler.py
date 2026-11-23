@@ -11,13 +11,16 @@ from typing import Any, Union
 from llm_rpg.models.content_v2 import (
     BUNDLE_SCHEMA_VERSION,
     BUNDLE_SCHEMA_VERSION_V2,
+    BUNDLE_SCHEMA_VERSION_V3,
     ENGINE_RULES_VERSION,
     ENGINE_RULES_VERSION_V2,
+    ENGINE_RULES_VERSION_V3,
     ContentPackV2,
     ContentPackV3,
+    ContentPackV4,
     ContentV2Error,
 )
-from llm_rpg.content.validator_v2 import validate_pack_v2, validate_pack_v3
+from llm_rpg.content.validator_v2 import validate_pack_v2, validate_pack_v3, validate_pack_v4
 
 
 @dataclass(frozen=True)
@@ -29,14 +32,16 @@ class CompiledBundle:
     ref_map: dict[str, str]
 
 
-PackV2OrV3 = Union[ContentPackV2, ContentPackV3]
+PackVersioned = Union[ContentPackV2, ContentPackV3, ContentPackV4]
 
 # The frozen per-schema-version (bundle, rules) pairs. Schema 2 source packages
 # always compile to bundle 1 / rules 1; schema 3 source packages to bundle 2 /
-# rules 2. Nothing else is accepted, and neither mapping may change.
+# rules 2; schema 4 source packages to bundle 3 / rules 3. Nothing else is
+# accepted, and no mapping may change.
 _SCHEMA_VERSION_PAIRS: dict[int, tuple[int, int]] = {
     2: (BUNDLE_SCHEMA_VERSION, ENGINE_RULES_VERSION),
     3: (BUNDLE_SCHEMA_VERSION_V2, ENGINE_RULES_VERSION_V2),
+    4: (BUNDLE_SCHEMA_VERSION_V3, ENGINE_RULES_VERSION_V3),
 }
 
 
@@ -129,7 +134,7 @@ def _sort_nested_faction_collections(factions: list[dict]) -> list[dict]:
     return result
 
 
-def _ref_map(pack: PackV2OrV3) -> dict[str, str]:
+def _ref_map(pack: PackVersioned) -> dict[str, str]:
     package_id = pack.manifest.id
     object_ids = [pack.world.id]
     for section in (
@@ -186,7 +191,7 @@ _V3_BUNDLE_SECTIONS = _BUNDLE_SECTIONS + (
 )
 
 
-def _canonical_bundle(pack: PackV2OrV3, sections: tuple[str, ...]) -> dict[str, Any]:
+def _canonical_bundle(pack: PackVersioned, sections: tuple[str, ...]) -> dict[str, Any]:
     dumped = pack.model_dump(mode="json", by_alias=True)
     runtime_bundle: dict[str, Any] = {}
     for section in sections:
@@ -210,7 +215,7 @@ def _canonical_bundle(pack: PackV2OrV3, sections: tuple[str, ...]) -> dict[str, 
 
 
 def _validate_and_compile(
-    pack: PackV2OrV3, *, source_hash: str
+    pack: PackVersioned, *, source_hash: str
 ) -> tuple[dict[str, Any], int, int, str]:
     """Validate one pack and return (bundle, bundle_version, rules_version, hash)."""
     schema_version = pack.manifest.schema_version
@@ -223,8 +228,10 @@ def _validate_and_compile(
     bundle_schema_version, engine_rules_version = _SCHEMA_VERSION_PAIRS[schema_version]
     if schema_version == 2:
         issues = validate_pack_v2(pack)  # type: ignore[arg-type]
+    elif schema_version == 4:
+        issues = validate_pack_v4(pack)  # type: ignore[arg-type]
     else:
-        issues = validate_pack_v3(pack)
+        issues = validate_pack_v3(pack)  # type: ignore[arg-type]
     if issues:
         raise issues[0]
     sections = _BUNDLE_SECTIONS if schema_version == 2 else _V3_BUNDLE_SECTIONS
@@ -267,8 +274,24 @@ def compile_pack_v3(pack: ContentPackV3, *, source_hash: str = "") -> CompiledBu
     )
 
 
-def compile_pack(pack: PackV2OrV3, *, source_hash: str = "") -> CompiledBundle:
+def compile_pack_v4(pack: ContentPackV4, *, source_hash: str = "") -> CompiledBundle:
+    """Compile a valid schema 4 pack to bundle 3 / engine rules 3."""
+    runtime_bundle, bundle_schema_version, engine_rules_version, runtime_hash = _validate_and_compile(
+        pack, source_hash=source_hash
+    )
+    return CompiledBundle(
+        runtime_bundle=runtime_bundle,
+        runtime_hash=runtime_hash,
+        bundle_schema_version=bundle_schema_version,
+        engine_rules_version=engine_rules_version,
+        ref_map=_ref_map(pack),
+    )
+
+
+def compile_pack(pack: PackVersioned, *, source_hash: str = "") -> CompiledBundle:
     """Dispatch compilation on the pack's frozen schema version."""
+    if isinstance(pack, ContentPackV4):
+        return compile_pack_v4(pack, source_hash=source_hash)
     if isinstance(pack, ContentPackV3):
         return compile_pack_v3(pack, source_hash=source_hash)
     return compile_pack_v2(pack, source_hash=source_hash)

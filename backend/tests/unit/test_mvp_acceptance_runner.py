@@ -877,3 +877,85 @@ def test_real_cli_never_reports_success_before_manual_quality_review(monkeypatch
     monkeypatch.setattr(runner, "run_real_acceptance", lambda env: summary)
     assert runner.main(["real"]) == 75
     assert "pending-review" in capsys.readouterr().out
+
+
+def _contract_file(tmp_path: Path) -> Path:
+    body = {
+        "contract_version": 1,
+        "provider": {
+            "id": "pinai",
+            "display_name": "PINAI",
+            "base_url": "https://app.pinaic.com",
+            "chat_completions_path": "/v1/chat/completions",
+        },
+        "model": {
+            "display_name": "GPT-6 Luna",
+            "api_model_id": "gpt-6-luna",
+            "response_model_ids": ["gpt-6-luna"],
+            "context_window_tokens": 1048576,
+            "max_output_tokens": 393216,
+            "context_semantics": "input_only",
+            "max_reasoning_tokens": None,
+        },
+        "rates_yuan_per_million": {"input": 1.0, "output": 4.0, "cached_input": 1.0, "reasoning": 4.0},
+        "usage": {
+            "input_field": "prompt_tokens",
+            "output_field": "completion_tokens",
+            "cached_input_field": "cached_tokens",
+            "reasoning_field": "reasoning_tokens",
+            "cached_tokens_included": True,
+            "reasoning_tokens_included": True,
+            "min_charge_yuan": 0.0,
+        },
+        "thinking": {"enabled": False, "param": None},
+        "limits": {
+            "requests_per_minute": None,
+            "rate_limit_policy": "backoff_on_429",
+            "retry_after_supported": False,
+            "idempotency_key_supported": False,
+        },
+        "evidence": {
+            "source_urls": ["https://app.pinaic.com/v1/models"],
+            "retrieved_at": "2026-10-30T00:00:00Z",
+            "content_sha256": "c" * 64,
+        },
+        "not_documented": [],
+    }
+    path = tmp_path / "contract.json"
+    path.write_text(json.dumps(body), encoding="utf-8")
+    return path
+
+
+def test_contract_identity_reads_the_frozen_identity(tmp_path):
+    identity = runner.load_provider_contract_identity(str(_contract_file(tmp_path)))
+    assert identity.api_model_id == "gpt-6-luna"
+    assert identity.endpoint == "https://app.pinaic.com/v1/chat/completions"
+    assert identity.sdk_base_url == "https://app.pinaic.com/v1"
+    assert identity.rate_in_per_1k == decimal.Decimal("0.001")
+    assert identity.rate_out_per_1k == decimal.Decimal("0.004")
+    assert len(identity.contract_sha256) == 64
+
+
+def test_contract_authorization_is_version_three_and_bound(tmp_path):
+    identity = runner.load_provider_contract_identity(str(_contract_file(tmp_path)))
+    authorization = runner._acceptance_authorization(
+        "gpt-6-luna", 16000, decimal.Decimal("0.001"), decimal.Decimal("0.004"), identity
+    )
+    assert authorization["authorization_version"] == 3
+    assert authorization["provider_id"] == "pinai"
+    assert authorization["endpoint"] == "https://app.pinaic.com/v1/chat/completions"
+    assert authorization["contract_sha256"] == identity.contract_sha256
+    assert authorization["verified_model_context"]["snapshot_id"] == "gpt-6-luna"
+    legacy = runner._acceptance_authorization(
+        "gpt-4o-2024-08-06", 16000, decimal.Decimal("0.002"), decimal.Decimal("0.004")
+    )
+    assert legacy["authorization_version"] == 2
+
+
+def test_a_contract_without_the_required_fields_is_rejected(tmp_path):
+    body = json.loads(_contract_file(tmp_path).read_text(encoding="utf-8"))
+    body["provider"].pop("base_url")
+    path = tmp_path / "broken.json"
+    path.write_text(json.dumps(body), encoding="utf-8")
+    with pytest.raises(runner.AcceptanceError):
+        runner.load_provider_contract_identity(str(path))

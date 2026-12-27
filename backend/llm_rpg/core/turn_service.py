@@ -37,7 +37,7 @@ from contextvars import copy_context
 from functools import wraps
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from types import SimpleNamespace
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple, Literal
 
@@ -74,6 +74,8 @@ from .time_simulation import (
     ACTION_INTERRUPTED,
     PlayerActionKind,
     PlayerActionStatus,
+    StepKind,
+    StepStatus,
     TimeSimulationError,
 )
 from .time_simulation_persistence import (
@@ -3760,6 +3762,207 @@ def _phase3_resolution_summary(
     return summary
 
 
+_CONTENT_ITEM_RESULT_EVENTS = {
+    "item_acquired": ("take", True),
+    "item_take_failed": ("take", False),
+    "item_used": ("use", True),
+    "item_use_failed": ("use", False),
+}
+
+
+def _content_visible_flag_changes(
+    context: ContentRuntimeContext,
+    result: Any,
+) -> List[Dict[str, Any]]:
+    """Flag changes caused by rules directly triggered by the player's action.
+
+    Time-driven rules and plot beats are excluded: their effects have their own
+    visibility policy and must not become narration facts merely because a
+    declared flag changed.
+    """
+    data = context.rules.data
+    rules_by_id = {rule.id: rule for rule in data.rules}
+    outcomes_by_key = {
+        outcome.step_key: outcome
+        for outcome in (getattr(result, "consumed_steps", None) or [])
+    }
+    visible_keys: set[str] = set()
+    for spec in getattr(result, "consumed_step_specs", None) or []:
+        if spec.kind != StepKind.CONTENT_RULE_FIRE:
+            continue
+        outcome = outcomes_by_key.get(spec.step_key)
+        if outcome is None or outcome.status != StepStatus.APPLIED:
+            continue
+        rule_id = (spec.payload or {}).get("rule")
+        rule = rules_by_id.get(rule_id)
+        if rule is None:
+            continue
+        trigger = rule.trigger
+        if trigger.kind != "on_action_completed" or trigger.actor != "player":
+            continue
+        for effect in rule.effects:
+            if not effect or effect[0] != "flag_set":
+                continue
+            key = dict(effect[1]).get("key")
+            if (
+                isinstance(key, str)
+                and not key.startswith("__")
+                and not key.startswith("hidden_")
+                and not key.startswith("private_")
+            ):
+                visible_keys.add(key)
+
+    before_flags = dict(getattr(context.state, "flags", None) or {})
+    after_flags = dict(getattr(result.final_state, "flags", None) or {})
+    return [
+        {
+            "key": key,
+            "previous": before_flags.get(key),
+            "current": after_flags.get(key),
+        }
+        for key in sorted(visible_keys)
+        if before_flags.get(key) != after_flags.get(key)
+    ]
+
+
+def _content_v1_narration_facts(
+    context: ContentRuntimeContext,
+    result: Any,
+) -> Dict[str, Any]:
+    """Player-visible content_v1 adjudication facts for post-commit narration.
+
+    Only the advance's ``player_visible`` events and their public payloads are
+    read, together with frozen, player-facing pack definitions. Hidden events,
+    private payloads, unrevealed lore, hidden identities, plot beat markers and
+    future/pending steps never enter the summary.
+    """
+    data = context.rules.data
+    player_result = result.player_result
+    facts: Dict[str, Any] = {
+        "action_type": getattr(player_result, "action_type", None),
+        "action_status": getattr(player_result, "status", None),
+        "detail_code": getattr(player_result, "detail_code", None),
+        "elapsed_minutes": int(getattr(result, "actual_elapsed_minutes", 0)),
+        "interrupted": bool(getattr(result, "interrupted", False)),
+        "interruption": None,
+        "interactions": [],
+        "lore_revealed": [],
+        "item_results": [],
+        "npc_updates": [],
+        "visible_state_changes": _content_visible_flag_changes(context, result),
+        "content_outcome": None,
+        "outcome_description": None,
+    }
+    seen_interactions: set[str] = set()
+    seen_lore: set[str] = set()
+
+    for event in getattr(result, "events", None) or []:
+        if getattr(event, "visibility_scope", None) != "player_visible":
+            continue
+        payload = getattr(event, "public_payload", None)
+        if not isinstance(payload, Mapping):
+            continue
+        event_type = getattr(event, "event_type", None)
+        if event_type == "player_observed":
+            interaction_id = payload.get("interaction")
+            if not isinstance(interaction_id, str) or interaction_id in seen_interactions:
+                continue
+            definition = data.interactions.get(interaction_id)
+            if not isinstance(definition, Mapping):
+                continue
+            seen_interactions.add(interaction_id)
+            facts["interactions"].append({
+                "id": interaction_id,
+                "name": definition.get("name", interaction_id),
+                "action": definition.get("action"),
+                "disclosure": definition.get("description"),
+            })
+        elif event_type == "knowledge_revealed":
+            if payload.get("subject") != "player":
+                continue
+            lore_id = payload.get("lore")
+            if not isinstance(lore_id, str) or lore_id in seen_lore:
+                continue
+            definition = data.lore.get(lore_id)
+            if not isinstance(definition, Mapping):
+                continue
+            seen_lore.add(lore_id)
+            facts["lore_revealed"].append({
+                "id": lore_id,
+                "name": definition.get("name", lore_id),
+                "text": definition.get("text"),
+            })
+        elif event_type in _CONTENT_ITEM_RESULT_EVENTS:
+            if getattr(event, "actor_code", None) != "player":
+                continue
+            action, success = _CONTENT_ITEM_RESULT_EVENTS[event_type]
+            item_id = payload.get("item")
+            definition = data.items.get(item_id) if isinstance(item_id, str) else None
+            item_name = (
+                definition.get("name", item_id)
+                if isinstance(definition, Mapping)
+                else item_id
+            )
+            item_result: Dict[str, Any] = {
+                "action": action,
+                "item_id": item_id,
+                "item_name": item_name,
+                "success": success,
+            }
+            if success:
+                if action == "use":
+                    item_result["effect"] = payload.get("effect")
+            else:
+                item_result["reason"] = payload.get("reason")
+            facts["item_results"].append(item_result)
+        elif event_type == "belief_corrected":
+            npc_id = payload.get("npc")
+            definition = data.characters.get(npc_id) if isinstance(npc_id, str) else None
+            facts["npc_updates"].append({
+                "npc_id": npc_id,
+                "npc_name": (
+                    definition.get("name", npc_id)
+                    if isinstance(definition, Mapping)
+                    else npc_id
+                ),
+                "change": "belief_corrected",
+                "claim_ref": payload.get("claim_ref"),
+                "value": payload.get("value"),
+            })
+        elif event_type == "world_interrupt" and facts["interruption"] is None:
+            facts["interruption"] = {
+                "kind": payload.get("kind"),
+                "message": payload.get("message"),
+                "tick": payload.get("tick"),
+            }
+
+    if facts["interrupted"] and facts["interruption"] is None:
+        facts["interruption"] = {
+            "kind": None,
+            "message": (
+                getattr(player_result, "detail_message", None)
+                or _phase3_engine_message(result)
+            ),
+            "tick": None,
+        }
+
+    outcome = getattr(getattr(result, "final_state", None), "terminal_outcome", None)
+    if isinstance(outcome, Mapping) and outcome.get("status") in {"succeeded", "failed"}:
+        facts["content_outcome"] = {
+            "status": outcome.get("status"),
+            "reason": outcome.get("reason"),
+            "tick": outcome.get("tick"),
+        }
+        for declared in data.outcomes.values():
+            if (
+                isinstance(declared, Mapping)
+                and declared.get("reason_code") == outcome.get("reason")
+            ):
+                facts["outcome_description"] = declared.get("description")
+                break
+    return facts
+
+
 def _phase3_npc_locations(db: Session, session_id: str) -> Dict[str, str]:
     """``session_npc_states.id`` -> the advance's final location, for this turn.
 
@@ -5784,6 +5987,18 @@ def execute_turn_service(
             for reaction in npc_reactions_for_json
             if reaction.get("accepted", False) and reaction.get("visible_to_player", True)
         ]
+        if content_result is not None:
+            # content_v1 adjudication facts are player-visible only. Freeze them
+            # into the plain-data snapshot here; the narration model call still
+            # happens only after the single authoritative UoW commit.
+            content_facts = _content_v1_narration_facts(
+                content_runtime_context, content_result
+            )
+            frozen_narration_context["content_v1_facts"] = jsonable_encoder(content_facts)
+            if content_facts.get("content_outcome") is not None:
+                frozen_narration_context["content_outcome"] = jsonable_encoder(
+                    content_facts["content_outcome"]
+                )
 
         # Scheduled-event settlement uses the single adjudicated world_time above.
         #
@@ -6045,6 +6260,10 @@ def execute_turn_service(
                     intent_contract=intent_contract,
                     input_intent_result=input_intent_result,
                 ),
+            )
+        if content_result is not None:
+            frozen_narration_context["action_resolution"] = jsonable_encoder(
+                action_resolution_summary
             )
         llm_stages_json = [sr.to_result_json_dict() for sr in llm_stage_results]
         input_intent_stage_json = input_intent_result.to_result_json_dict()

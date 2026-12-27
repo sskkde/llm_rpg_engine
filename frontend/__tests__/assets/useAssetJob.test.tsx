@@ -208,4 +208,60 @@ describe('useAssetJob', () => {
       expect(api.getAssetJob).toHaveBeenCalledTimes(3);
     }, { timeout: 2000 });
   });
+
+  it('stops polling after reaching maxPolls while the job stays non-terminal', async () => {
+    (api.getAssetJob as jest.Mock).mockResolvedValue({ ...mockJob, status: 'queued' });
+
+    const { result } = renderHook(() =>
+      useAssetJob({ jobId: 'job-1', pollInterval: 20, maxPolls: 3 }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.pollingStopped).toBe(true);
+    });
+
+    expect(result.current.isPolling).toBe(false);
+    expect(api.getAssetJob).toHaveBeenCalledTimes(3);
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+
+    expect(api.getAssetJob).toHaveBeenCalledTimes(3);
+    expect(result.current.isPolling).toBe(false);
+    expect(result.current.pollingStopped).toBe(true);
+  });
+
+  it('retry resets the poll count and resumes polling after hitting maxPolls', async () => {
+    (api.getAssetJob as jest.Mock).mockResolvedValue({ ...mockJob, status: 'queued' });
+    (api.retryAssetJob as jest.Mock).mockResolvedValue({ ...mockJob, status: 'pending' });
+
+    const { result } = renderHook(() =>
+      useAssetJob({ jobId: 'job-1', pollInterval: 50, maxPolls: 2 }),
+    );
+
+    await waitFor(() => {
+      expect(result.current.pollingStopped).toBe(true);
+    });
+    expect(result.current.isPolling).toBe(false);
+    expect(api.getAssetJob).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await result.current.retry();
+    });
+
+    expect(api.retryAssetJob).toHaveBeenCalledWith('job-1');
+    expect(result.current.pollingStopped).toBe(false);
+    expect(result.current.isPolling).toBe(true);
+
+    await waitFor(() => {
+      expect(api.getAssetJob).toHaveBeenCalledTimes(4);
+    }, { timeout: 2000 });
+
+    await waitFor(() => {
+      expect(result.current.pollingStopped).toBe(true);
+    });
+    expect(result.current.isPolling).toBe(false);
+    expect(api.getAssetJob).toHaveBeenCalledTimes(4);
+  });
 });

@@ -9,7 +9,13 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from .interfaces import AssetGenerationRequest, AssetGenerationResult, AssetProvider, AssetType
+from .interfaces import (
+    AssetGenerationRequest,
+    AssetGenerationResult,
+    AssetProvider,
+    AssetType,
+    build_mock_image_data_uri,
+)
 
 
 class PortraitStyle(Enum):
@@ -165,8 +171,12 @@ class MockPortraitGenerator(PortraitGenerator):
             npc_id=request.npc_id,
             style=request.style,
             expression=request.expression,
-            image_url=f"https://example.com/mock/portraits/{portrait_id}.png",
-            thumbnail_url=f"https://example.com/mock/portraits/{portrait_id}_thumb.png",
+            image_url=build_mock_image_data_uri(
+                f"mock portrait {portrait_id}", width=512, height=512
+            ),
+            thumbnail_url=build_mock_image_data_uri(
+                f"mock portrait {portrait_id} thumb", width=128, height=128
+            ),
             metadata={
                 "mock": True,
                 "npc_name": request.npc_name,
@@ -220,8 +230,16 @@ class MockPortraitGenerator(PortraitGenerator):
             npc_id=base_portrait_id,
             style=PortraitStyle.ANIME,
             expression=new_expression,
-            image_url=f"https://example.com/mock/portraits/{portrait_id}_{new_expression.value}.png",
-            thumbnail_url=f"https://example.com/mock/portraits/{portrait_id}_{new_expression.value}_thumb.png",
+            image_url=build_mock_image_data_uri(
+                f"mock portrait {portrait_id} {new_expression.value}",
+                width=512,
+                height=512,
+            ),
+            thumbnail_url=build_mock_image_data_uri(
+                f"mock portrait {portrait_id} {new_expression.value} thumb",
+                width=128,
+                height=128,
+            ),
             metadata={
                 "mock": True,
                 "modified_from": base_portrait_id,

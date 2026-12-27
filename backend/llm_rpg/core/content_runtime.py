@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Mapping
 
@@ -88,12 +88,12 @@ class ContentRunState:
     pending_steps: tuple[str, ...]
     # Rules 2 cognition overlay. NPC beliefs are NOT stored here: the
     # NPCBeliefModel table is their only persistent source.
-    subject_knowledge: Mapping[str, Any] = MappingProxyType({})
+    subject_knowledge: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
     outcome: Mapping[str, Any] | None = None
     # Rules 3 only. quest id -> step ids completed in declared order;
     # plot beat id -> the tick it fired. Rules 1/2 never carry these keys.
-    quest_progress: Mapping[str, Any] = MappingProxyType({})
-    plot_beats_fired: Mapping[str, Any] = MappingProxyType({})
+    quest_progress: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
+    plot_beats_fired: Mapping[str, Any] = field(default_factory=lambda: MappingProxyType({}))
 
 
 @dataclass(frozen=True)

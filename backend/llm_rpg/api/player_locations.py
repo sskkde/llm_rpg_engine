@@ -22,6 +22,7 @@ from ..storage.repositories import (
     LocationRepository,
 )
 from ..core.time_simulation_persistence import resolve_simulation_profile
+from ..core.content_runtime import load_content_runtime_context
 from ..core.projections import (
     project_content_public_status,
     resolve_content_public_visibility,
@@ -80,7 +81,12 @@ def _derive_danger_level(location: LocationModel) -> float:
 def _accessible_location_ids(
     current_location_id: str,
     all_locations: List[LocationModel],
+    *,
+    content_accessible_ids: Optional[set[str]] = None,
 ) -> List[str]:
+    if content_accessible_ids is not None:
+        return [loc.id for loc in all_locations if loc.id in content_accessible_ids]
+
     accessible: List[str] = []
     for loc in all_locations:
         if loc.id == current_location_id:
@@ -102,6 +108,35 @@ def _accessible_location_ids(
     return accessible
 
 
+def _content_accessible_location_ids(
+    runtime,
+    all_locations: List[LocationModel],
+) -> List[str]:
+    """Locations reachable from the content_v1 player's current place.
+
+    Rules 3 movement and legacy access-rule blockers differ: ``content_v1``
+    gates travel on the session-scoped route graph (which rules may open or
+    close), so resolve reachability from the positioned runtime state instead
+    of the legacy ``access_rules`` heuristic.
+    """
+    locations_by_code = {loc.code: loc for loc in all_locations if loc.code}
+    current_code = runtime.state.player_location_code
+    if current_code not in locations_by_code:
+        return []
+
+    reachable = {current_code}
+    queue = [current_code]
+    while queue:
+        source_code = queue.pop()
+        for destination_code in locations_by_code:
+            if destination_code in reachable:
+                continue
+            if runtime.state.route_is_open(source_code, destination_code):
+                reachable.add(destination_code)
+                queue.append(destination_code)
+    return [loc.id for loc in all_locations if loc.code in reachable]
+
+
 class LocationListItem(BaseModel):
     location_id: str
     name: str
@@ -109,6 +144,7 @@ class LocationListItem(BaseModel):
     connections: List[str] = []
     is_current: bool = False
     danger_level: float = 0.0
+    accessible: bool = True
 
 
 class NPCPresent(BaseModel):
@@ -365,9 +401,27 @@ def list_locations(
     location_repo = LocationRepository(db)
     world_locations = location_repo.get_by_world(session.world_id)
 
-    accessible_ids: Optional[List[str]] = None
-    if accessible is True and current_location_id:
-        accessible_ids = _accessible_location_ids(current_location_id, world_locations)
+    content_visibility = resolve_content_public_visibility(db, session)
+    if content_visibility is not None:
+        runtime = load_content_runtime_context(db, session_id=session_id)
+        current_code = runtime.state.player_location_code
+        current_location_id = next(
+            (loc.id for loc in world_locations if loc.code == current_code),
+            current_location_id,
+        )
+        content_accessible_ids = set(
+            _content_accessible_location_ids(runtime, world_locations)
+        )
+        accessible_ids = _accessible_location_ids(
+            current_location_id or "",
+            world_locations,
+            content_accessible_ids=content_accessible_ids,
+        )
+    else:
+        accessible_ids = _accessible_location_ids(
+            current_location_id or "",
+            world_locations,
+        )
 
     result: List[LocationListItem] = []
     for loc in world_locations:
@@ -375,7 +429,7 @@ def list_locations(
         if _is_location_hidden(loc) and not is_current:
             continue
 
-        if accessible_ids is not None and loc.id not in accessible_ids:
+        if accessible is True and loc.id not in accessible_ids:
             continue
 
         connections = [
@@ -390,6 +444,7 @@ def list_locations(
             connections=connections,
             is_current=is_current,
             danger_level=_derive_danger_level(loc),
+            accessible=loc.id in accessible_ids,
         ))
 
     return result

@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session as DBSession
 
 from ..storage.database import get_db
-from ..storage.models import UserModel, SessionModel
+from ..storage.models import QuestTemplateModel, UserModel, SessionModel
 from ..storage.repositories import (
     SessionRepository,
     SessionQuestStateRepository,
@@ -27,6 +27,8 @@ from ..storage.repositories import (
     QuestStepRepository,
 )
 from ..services.quest_journal_service import QuestJournalService
+from ..core.content_runtime import load_content_runtime_context
+from ..core.projections import resolve_content_public_visibility
 from ..core.turn_concurrency import acquire_turn_lock
 from .auth import get_current_active_user
 
@@ -124,6 +126,104 @@ def _build_objectives(
     return objectives
 
 
+def _content_v1_objectives(
+    quest: Dict[str, Any],
+    completed_step_ids: set,
+) -> List[QuestObjective]:
+    """Project declared content_v1 steps with their committed completion state."""
+    objectives = []
+    for index, step in enumerate(quest.get("steps") or (), start=1):
+        step_id = str(step.get("id") or "")
+        objectives.append(QuestObjective(
+            step_no=index,
+            objective=str(step.get("name") or step.get("description") or step_id),
+            completed=step_id in completed_step_ids,
+        ))
+    return objectives
+
+
+def _content_v1_quest_status(objectives: List[QuestObjective]) -> str:
+    if objectives and all(objective.completed for objective in objectives):
+        return "completed"
+    return "active"
+
+
+def _content_v1_templates(db: DBSession, runtime) -> Dict[str, QuestTemplateModel]:
+    rows = db.query(QuestTemplateModel).filter_by(
+        world_id=runtime.binding.world_id
+    ).all()
+    return {row.code: row for row in rows}
+
+
+def _list_content_v1_quests(
+    db: DBSession,
+    runtime,
+    status: Optional[str],
+) -> List[QuestListItem]:
+    """Build the player quest journal from versioned declarations + run state."""
+    templates = _content_v1_templates(db, runtime)
+    progress = runtime.state.quest_progress or {}
+    result: List[QuestListItem] = []
+    for quest in runtime.rules.data.quests:
+        quest_id = str(quest["id"])
+        completed_step_ids = set(progress.get(quest_id, ()))
+        objectives = _content_v1_objectives(quest, completed_step_ids)
+        quest_status = _content_v1_quest_status(objectives)
+        if status and status != "all" and quest_status != status:
+            continue
+
+        template = templates.get(quest_id)
+        completed_count = sum(1 for objective in objectives if objective.completed)
+        stage = min(completed_count + 1, len(objectives)) if objectives else 1
+        result.append(QuestListItem(
+            quest_id=quest_id,
+            title=str(quest.get("name") or quest_id),
+            description=template.summary if template is not None else None,
+            stage=stage,
+            status=quest_status,
+            objectives=objectives,
+            visibility="discovered",
+        ))
+    return result
+
+
+def _get_content_v1_quest_detail(
+    db: DBSession,
+    runtime,
+    quest_id: str,
+) -> Optional[QuestDetail]:
+    """Build one declared content_v1 quest detail without internal run-state keys."""
+    quest = next(
+        (
+            candidate
+            for candidate in runtime.rules.data.quests
+            if str(candidate["id"]) == quest_id
+        ),
+        None,
+    )
+    if quest is None:
+        return None
+
+    completed_step_ids = set(runtime.state.quest_progress.get(quest_id, ()))
+    objectives = _content_v1_objectives(quest, completed_step_ids)
+    template = _content_v1_templates(db, runtime).get(quest_id)
+    completed_count = sum(1 for objective in objectives if objective.completed)
+    stage = min(completed_count + 1, len(objectives)) if objectives else 1
+    return QuestDetail(
+        quest_id=quest_id,
+        title=str(quest.get("name") or quest_id),
+        description=template.summary if template is not None else None,
+        quest_type=template.quest_type if template is not None else "content_v1",
+        stage=stage,
+        status=_content_v1_quest_status(objectives),
+        objectives=objectives,
+        step_history=objectives,
+        progress={},
+        visibility="discovered",
+        last_updated_at=None,
+    )
+
+
 # =============================================================================
 # Endpoints
 # =============================================================================
@@ -145,7 +245,13 @@ def list_quests(
     Returns a list of quests with quest_id, title, description, stage, status,
     and objectives (with completion status).
     """
-    _get_session_and_verify_owner(session_id, current_user, db)
+    session = _get_session_and_verify_owner(session_id, current_user, db)
+
+    if resolve_content_public_visibility(db, session) is not None:
+        runtime = load_content_runtime_context(db, session_id=session_id)
+        if runtime.rules.data.engine_rules_version < 3:
+            return []
+        return _list_content_v1_quests(db, runtime, status)
 
     journal_service = QuestJournalService(db)
     quest_states = journal_service.list_visible_quests(
@@ -192,7 +298,21 @@ def get_quest_detail(
     Returns the full quest state, template info, current objectives, and step history.
     Returns 404 if the quest is not found in this session.
     """
-    _get_session_and_verify_owner(session_id, current_user, db)
+    session = _get_session_and_verify_owner(session_id, current_user, db)
+
+    if resolve_content_public_visibility(db, session) is not None:
+        runtime = load_content_runtime_context(db, session_id=session_id)
+        detail = (
+            _get_content_v1_quest_detail(db, runtime, quest_id)
+            if runtime.rules.data.engine_rules_version >= 3
+            else None
+        )
+        if detail is None:
+            raise HTTPException(
+                status_code=HTTP_404_NOT_FOUND,
+                detail="Quest not found",
+            )
+        return detail
 
     quest_state_repo = SessionQuestStateRepository(db)
     quest_state = quest_state_repo.get_by_session_and_quest(session_id, quest_id)

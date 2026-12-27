@@ -9,6 +9,26 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
+from urllib.parse import quote
+from xml.sax.saxutils import escape as xml_escape
+
+
+def build_mock_image_data_uri(
+    label: str,
+    width: int = 1024,
+    height: int = 768,
+) -> str:
+    """Build a self-contained inline SVG placeholder image as a data URI."""
+    svg = (
+        f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' "
+        f"viewBox='0 0 {width} {height}'>"
+        "<rect width='100%' height='100%' fill='#111827'/>"
+        "<text x='50%' y='50%' fill='#e5e7eb' font-family='sans-serif' font-size='32' "
+        "text-anchor='middle' dominant-baseline='middle'>"
+        f"{xml_escape(label)}</text>"
+        "</svg>"
+    )
+    return "data:image/svg+xml;charset=utf-8," + quote(svg, safe="")
 
 
 class AssetType(Enum):
@@ -141,8 +161,8 @@ class MockAssetProvider(AssetProvider):
     def __init__(self):
         self._requests: Dict[str, AssetGenerationResult] = {}
         self._mock_urls: Dict[AssetType, str] = {
-            AssetType.PORTRAIT: "https://example.com/mock/portrait.png",
-            AssetType.SCENE: "https://example.com/mock/scene.png",
+            AssetType.PORTRAIT: build_mock_image_data_uri("mock portrait", width=512, height=512),
+            AssetType.SCENE: build_mock_image_data_uri("mock scene", width=1024, height=768),
             AssetType.BGM: "https://example.com/mock/bgm.mp3",
             AssetType.SFX: "https://example.com/mock/sfx.mp3",
         }
@@ -157,7 +177,7 @@ class MockAssetProvider(AssetProvider):
         
         mock_url = self._mock_urls.get(
             request.asset_type,
-            "https://example.com/mock/asset.bin"
+            build_mock_image_data_uri("mock asset")
         )
         
         result = AssetGenerationResult(

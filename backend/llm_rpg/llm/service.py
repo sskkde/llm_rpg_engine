@@ -145,23 +145,88 @@ class OpenAIProvider(LLMProvider):
         self.base_url = base_url
         self.timeout = timeout
         self._client = None
-    
+        self._client_loop: Optional[asyncio.AbstractEventLoop] = None
+
+    @staticmethod
+    def _current_loop() -> Optional[asyncio.AbstractEventLoop]:
+        try:
+            return asyncio.get_running_loop()
+        except RuntimeError:
+            return None
+
+    def _build_http_client(self, openai_module: Any) -> Any:
+        """Create an async HTTP client we own and can close explicitly.
+
+        ``openai.AsyncOpenAI`` otherwise wraps its internal ``httpx.AsyncClient``
+        in a subclass whose ``__del__`` schedules ``aclose()`` on whichever loop
+        happens to be running when the client is collected. When a short-lived
+        loop has already stopped, that scheduled task fails with
+        ``RuntimeError('Event loop is closed')`` and is reported as
+        "Task exception was never retrieved". Supplying our own client keeps the
+        lifecycle explicit and bound to the current event loop.
+        """
+        client_factory = getattr(openai_module, "DefaultAsyncHttpxClient", None)
+        if client_factory is not None:
+            return client_factory(timeout=self.timeout)
+
+        import httpx
+
+        return httpx.AsyncClient(
+            timeout=self.timeout,
+            follow_redirects=True,
+            limits=httpx.Limits(max_connections=1000, max_keepalive_connections=100),
+        )
+
     def _get_client(self):
-        if self._client is None:
-            try:
-                import openai
-                kwargs: Dict[str, Any] = {
-                    "api_key": self.api_key,
-                    "timeout": self.timeout,
-                    # A reservation covers exactly one provider attempt.
-                    "max_retries": 0,
-                }
-                if self.base_url:
-                    kwargs["base_url"] = self.base_url
-                self._client = openai.AsyncOpenAI(**kwargs)
-            except ImportError:
-                raise ImportError("openai package required for OpenAIProvider")
+        loop = self._current_loop()
+        if self._client is not None:
+            if self._client_loop is loop and (loop is None or not loop.is_closed()):
+                return self._client
+            # The cached client is bound to another (possibly already closed)
+            # event loop. Drop it rather than reusing it from this loop.
+            self._client = None
+            self._client_loop = None
+
+        try:
+            import openai
+            kwargs: Dict[str, Any] = {
+                "api_key": self.api_key,
+                "timeout": self.timeout,
+                # A reservation covers exactly one provider attempt.
+                "max_retries": 0,
+                "http_client": self._build_http_client(openai),
+            }
+            if self.base_url:
+                kwargs["base_url"] = self.base_url
+            self._client = openai.AsyncOpenAI(**kwargs)
+            self._client_loop = loop
+        except ImportError:
+            raise ImportError("openai package required for OpenAIProvider")
         return self._client
+
+    async def aclose(self) -> None:
+        """Close the cached provider client on the event loop that owns it."""
+        client = self._client
+        client_loop = self._client_loop
+        self._client = None
+        self._client_loop = None
+        if client is None:
+            return
+
+        loop = self._current_loop()
+        if client_loop is not None and loop is not client_loop:
+            # The client belongs to a different event loop; awaiting its close
+            # here would raise "Event loop is closed".
+            return
+
+        close = getattr(client, "close", None)
+        if close is None:
+            return
+        try:
+            await close()
+        except RuntimeError:
+            # Best-effort cleanup: the owning loop may already be closed.
+            pass
     
     async def generate(
         self,

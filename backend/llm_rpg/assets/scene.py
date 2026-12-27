@@ -9,7 +9,13 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Dict, List, Optional
 
-from .interfaces import AssetGenerationRequest, AssetGenerationResult, AssetProvider, AssetType
+from .interfaces import (
+    AssetGenerationRequest,
+    AssetGenerationResult,
+    AssetProvider,
+    AssetType,
+    build_mock_image_data_uri,
+)
 
 
 class TimeOfDay(Enum):
@@ -174,8 +180,12 @@ class MockSceneGenerator(SceneGenerator):
             location_id=request.location_id,
             time_of_day=request.time_of_day,
             weather=request.weather,
-            image_url=f"https://example.com/mock/scenes/{scene_id}.png",
-            thumbnail_url=f"https://example.com/mock/scenes/{scene_id}_thumb.png",
+            image_url=build_mock_image_data_uri(
+                f"mock scene {scene_id}", width=1024, height=768
+            ),
+            thumbnail_url=build_mock_image_data_uri(
+                f"mock scene {scene_id} thumb", width=256, height=192
+            ),
             width=1024,
             height=768,
             metadata={

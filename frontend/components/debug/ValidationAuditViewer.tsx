@@ -59,7 +59,7 @@ export function ValidationAuditViewer({ sessionId, validationId }: ValidationAud
       <Card className="p-4">
         <button
           onClick={loadData}
-          className="w-full py-2 px-4 bg-indigo-600 dark:bg-indigo-500 text-white rounded-lg hover:bg-indigo-700 dark:hover:bg-indigo-600 transition-colors"
+          className="w-full py-2 px-4 bg-gold dark:bg-gold text-white rounded-lg hover:bg-indigo-700 dark:hover:bg-gold transition-colors"
         >
           {t('loadValidationAudit')}
         </button>
@@ -70,13 +70,13 @@ export function ValidationAuditViewer({ sessionId, validationId }: ValidationAud
   const getStatusColorClasses = (status: string): string => {
     switch (status) {
       case 'passed':
-        return 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-200 border-green-200 dark:border-green-800';
+        return 'bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-200 border-jade/30';
       case 'failed':
-        return 'bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-200 border-red-200 dark:border-red-800';
+        return 'bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-200 border-cinnabar/30';
       case 'warning':
         return 'bg-yellow-100 dark:bg-yellow-900/30 text-yellow-800 dark:text-yellow-200 border-yellow-200 dark:border-yellow-800';
       default:
-        return 'bg-slate-100 dark:bg-slate-900/30 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-800';
+        return 'bg-subtle/30 text-ink border-line';
     }
   };
 
@@ -89,7 +89,7 @@ export function ValidationAuditViewer({ sessionId, validationId }: ValidationAud
       case 'warning':
         return 'bg-yellow-200 dark:bg-yellow-800 text-yellow-900 dark:text-yellow-100';
       default:
-        return 'bg-slate-200 dark:bg-slate-800 text-slate-900 dark:text-slate-100';
+        return 'bg-surface text-ink';
     }
   };
 
@@ -107,24 +107,24 @@ export function ValidationAuditViewer({ sessionId, validationId }: ValidationAud
             <span className={`px-2 py-1 rounded text-xs font-medium ${badgeColor}`}>
               {check.status.toUpperCase()}
             </span>
-            <span className="font-mono text-xs text-slate-600 dark:text-slate-400">
+            <span className="font-mono text-xs text-ink-secondary">
               {check.check_type}
             </span>
           </div>
-          <span className="font-mono text-xs text-slate-500 dark:text-slate-500">
+          <span className="font-mono text-xs text-ink-muted">
             {check.check_id.slice(0, 12)}...
           </span>
         </div>
 
         {check.message && (
-          <div className="text-sm text-slate-700 dark:text-slate-300">
+          <div className="text-sm text-ink-secondary">
             {check.message}
           </div>
         )}
 
         {check.details && Object.keys(check.details).length > 0 && (
-          <div className="text-xs bg-slate-50 dark:bg-slate-800/50 p-2 rounded">
-            <pre className="whitespace-pre-wrap text-slate-600 dark:text-slate-400">
+          <div className="text-xs bg-subtle/50 p-2 rounded">
+            <pre className="whitespace-pre-wrap text-ink-secondary">
               {JSON.stringify(check.details, null, 2)}
             </pre>
           </div>
@@ -159,13 +159,13 @@ export function ValidationAuditViewer({ sessionId, validationId }: ValidationAud
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+        <h3 className="text-lg font-semibold text-ink">
           {t('validationAuditTitle')}
         </h3>
         <button
           onClick={loadData}
           disabled={isLoading}
-          className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
+          className="text-sm text-gold hover:underline disabled:opacity-50"
         >
           {isLoading ? t('refreshing') : t('refresh')}
         </button>
@@ -176,32 +176,32 @@ export function ValidationAuditViewer({ sessionId, validationId }: ValidationAud
       <Card className="p-4 space-y-4">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
           <div>
-            <span className="text-slate-500 dark:text-slate-400">{t('validationId')}:</span>
-            <span className="ml-1 font-mono text-xs text-slate-700 dark:text-slate-300">
+            <span className="text-ink-muted">{t('validationId')}:</span>
+            <span className="ml-1 font-mono text-xs text-ink-secondary">
               {data.validation_id.slice(0, 12)}...
             </span>
           </div>
           <div>
-            <span className="text-slate-500 dark:text-slate-400">{t('turnNo')}:</span>
-            <span className="ml-1 text-slate-700 dark:text-slate-300">{data.turn_no}</span>
+            <span className="text-ink-muted">{t('turnNo')}:</span>
+            <span className="ml-1 text-ink-secondary">{data.turn_no}</span>
           </div>
           <div>
-            <span className="text-slate-500 dark:text-slate-400">{t('validationTarget')}:</span>
-            <span className="ml-1 text-slate-700 dark:text-slate-300">{data.validation_target}</span>
+            <span className="text-ink-muted">{t('validationTarget')}:</span>
+            <span className="ml-1 text-ink-secondary">{data.validation_target}</span>
           </div>
           {data.target_id && (
             <div>
-              <span className="text-slate-500 dark:text-slate-400">{t('targetId')}:</span>
-              <span className="ml-1 font-mono text-xs text-slate-700 dark:text-slate-300">
+              <span className="text-ink-muted">{t('targetId')}:</span>
+              <span className="ml-1 font-mono text-xs text-ink-secondary">
                 {data.target_id.slice(0, 8)}...
               </span>
             </div>
           )}
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm bg-slate-50 dark:bg-slate-700/50 p-3 rounded-lg">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm bg-subtle/50 p-3 rounded-lg">
           <div className="text-center">
-            <span className="text-slate-500 dark:text-slate-400">{t('overallStatus')}</span>
+            <span className="text-ink-muted">{t('overallStatus')}</span>
             <div className="mt-1">
               <span className={`px-3 py-1 rounded text-sm font-medium ${overallBadgeColor}`}>
                 {data.overall_status.toUpperCase()}
@@ -209,19 +209,19 @@ export function ValidationAuditViewer({ sessionId, validationId }: ValidationAud
             </div>
           </div>
           <div className="text-center">
-            <span className="text-slate-500 dark:text-slate-400">{t('checkCount')}</span>
-            <div className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100">
+            <span className="text-ink-muted">{t('checkCount')}</span>
+            <div className="mt-1 text-lg font-semibold text-ink">
               {data.checks.length}
             </div>
           </div>
           <div className="text-center">
-            <span className="text-slate-500 dark:text-slate-400">{t('errorCount')}</span>
-            <div className="mt-1 text-lg font-semibold text-red-600 dark:text-red-400">
+            <span className="text-ink-muted">{t('errorCount')}</span>
+            <div className="mt-1 text-lg font-semibold text-cinnabar">
               {data.error_count}
             </div>
           </div>
           <div className="text-center">
-            <span className="text-slate-500 dark:text-slate-400">{t('warningCount')}</span>
+            <span className="text-ink-muted">{t('warningCount')}</span>
             <div className="mt-1 text-lg font-semibold text-yellow-600 dark:text-yellow-400">
               {data.warning_count}
             </div>
@@ -230,8 +230,8 @@ export function ValidationAuditViewer({ sessionId, validationId }: ValidationAud
 
         {data.transaction_id && (
           <div className="text-sm">
-            <span className="text-slate-500 dark:text-slate-400">{t('transactionId')}:</span>
-            <span className="ml-1 font-mono text-xs text-slate-700 dark:text-slate-300">
+            <span className="text-ink-muted">{t('transactionId')}:</span>
+            <span className="ml-1 font-mono text-xs text-ink-secondary">
               {data.transaction_id}
             </span>
           </div>
@@ -243,7 +243,7 @@ export function ValidationAuditViewer({ sessionId, validationId }: ValidationAud
           <h4 className="font-semibold text-red-800 dark:text-red-200 mb-2">
             {t('errors')} ({data.errors.length})
           </h4>
-          <ul className="list-disc list-inside text-sm text-red-700 dark:text-red-300 space-y-1">
+          <ul className="list-disc list-inside text-sm text-cinnabar space-y-1">
             {data.errors.map((err, i) => (
               <li key={i}>{err}</li>
             ))}
@@ -278,7 +278,7 @@ export function ValidationAuditViewer({ sessionId, validationId }: ValidationAud
       ))}
 
       <Card className="p-4">
-        <div className="text-sm text-slate-500 dark:text-slate-400">
+        <div className="text-sm text-ink-muted">
           {t('createdAt')}: {new Date(data.created_at).toLocaleString()}
         </div>
       </Card>

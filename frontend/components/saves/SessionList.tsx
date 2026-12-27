@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import {useFormatter, useTranslations} from 'next-intl';
+import { useFormatter, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Loading } from '@/components/ui/Loading';
@@ -28,7 +28,7 @@ export function SessionList({ sessions, isLoading, onLoadSession }: SessionListP
   if (sessions.length === 0) {
     return (
       <div className="text-center py-8">
-        <p className="text-slate-600 dark:text-slate-400">
+        <p className="text-sm text-ink-muted">
           {t('noSessions')}
         </p>
       </div>
@@ -36,7 +36,7 @@ export function SessionList({ sessions, isLoading, onLoadSession }: SessionListP
   }
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5">
       {sessions.map((session) => {
         const lastPlayed = format.dateTime(new Date(session.last_played_at), {
           dateStyle: 'medium',
@@ -51,22 +51,28 @@ export function SessionList({ sessions, isLoading, onLoadSession }: SessionListP
         return (
           <div
             key={session.id}
-            className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800 rounded-lg"
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 bg-subtle/50 border border-line rounded-xl hover:border-line-strong transition-colors"
           >
             <div>
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-slate-900 dark:text-slate-100">
-                  {t('sessionId', {id: session.id.slice(0, 8)})}
+              <div className="flex items-center gap-2.5">
+                <span
+                  className={`w-2 h-2 rounded-full flex-shrink-0 ${
+                    session.status === 'active' ? 'bg-jade animate-pulse' : 'bg-ink-muted/60'
+                  }`}
+                  aria-hidden="true"
+                />
+                <span className="text-sm font-mono font-medium text-ink">
+                  {t('sessionId', { id: session.id.slice(0, 8) })}
                 </span>
                 <Badge
-                  variant={session.status === 'active' ? 'success' : 'default'}
+                  variant={session.status === 'active' ? 'success' : 'neutral'}
                   size="sm"
                 >
                   {statusLabel}
                 </Badge>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                {t('lastPlayed', {date: lastPlayed})}
+              <p className="text-xs text-ink-muted mt-1 pl-4.5">
+                {t('lastPlayed', { date: lastPlayed })}
               </p>
             </div>
             <Button

@@ -1,13 +1,14 @@
 'use client';
 
 import { useState, useEffect, useCallback, use } from 'react';
-import {useTranslations} from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useRouter } from '@/i18n/navigation';
 import { ProtectedRoute } from '@/components/ui/ProtectedRoute';
 import { Loading } from '@/components/ui/Loading';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
-import { CollapsibleSection } from '@/components/ui/CollapsibleSection';
+import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/Tabs';
 import { NarrationPanel } from '@/components/game/NarrationPanel';
 import { ActionInput } from '@/components/game/ActionInput';
 import { MvpActionsPanel } from '@/components/game/MvpActionsPanel';
@@ -18,8 +19,6 @@ import { LocationMapPanel } from '@/components/game/LocationMapPanel';
 import { InventoryPanel } from '@/components/game/InventoryPanel';
 import { ConnectionStatus } from '@/components/game/ConnectionStatus';
 import { TurnErrorPanel } from '@/components/game/TurnErrorPanel';
-
-import { QuestJournalEntryPoint } from '@/components/game/QuestJournalEntryPoint';
 import { QuestJournalPanel } from '@/components/game/QuestJournalPanel';
 import { RelationshipPanel } from '@/components/game/RelationshipPanel';
 import { SceneBackground } from '@/components/assets/SceneBackground';
@@ -221,7 +220,7 @@ export function GameSessionContent({ sessionId }: { sessionId: string }) {
 
   if (isLoading) {
     return (
-      <div className="flex justify-center py-12">
+      <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center py-12 bg-canvas">
         <Loading size="lg" text={t('loadingGameSession')} />
       </div>
     );
@@ -250,205 +249,207 @@ export function GameSessionContent({ sessionId }: { sessionId: string }) {
     : [];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-      <div className="flex items-center justify-between mb-6">
-        <h1 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
-          {t('adventure')}
-        </h1>
-        <div className="flex items-center gap-4">
-          <BGMControl locationId={currentLocationId} sessionId={sessionId} />
-          <ConnectionStatus isStreaming={isStreaming} usedFallback={usedFallback} />
-          <SettingsPanel sessionId={sessionId} />
+    <div className="min-h-[calc(100vh-4rem)] bg-canvas ink-atmosphere">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {/* Top Command Header */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-line">
+          <div className="flex items-center gap-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => router.push('/saves')}
+              className="px-2.5 text-ink-secondary"
+            >
+              <svg className="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M15 19l-7-7 7-7" />
+              </svg>
+              <span className="hidden sm:inline">{t('backToSavesShort')}</span>
+            </Button>
+            <h1 className="font-display text-xl sm:text-2xl font-bold text-ink tracking-wide">
+              {t('adventure')}
+            </h1>
+          </div>
+          <div className="flex items-center gap-2 sm:gap-3">
+            <BGMControl locationId={currentLocationId} sessionId={sessionId} />
+            <ConnectionStatus isStreaming={isStreaming} usedFallback={usedFallback} />
+            <SettingsPanel sessionId={sessionId} />
+          </div>
         </div>
-      </div>
 
-      {loadError ? (
-        <ErrorMessage
-          message={loadError}
-          onRetry={retryLoadPage}
-          variant="card"
-          data-testid="game-load-error"
-        />
-      ) : null}
+        {loadError ? (
+          <ErrorMessage
+            message={loadError}
+            onRetry={retryLoadPage}
+            variant="card"
+            className="mb-4"
+            data-testid="game-load-error"
+          />
+        ) : null}
 
-      {isPending && !isStreaming ? (
-        <div
-          role="status"
-          data-testid="turn-recovery-status"
-          className="my-4 rounded-lg border border-amber-300 bg-amber-50 p-4 text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-100"
-        >
-          <p>{recoveryMessage}</p>
-          {error ? <p className="mt-2 text-sm">{error}</p> : null}
-          <Button
-            type="button"
-            variant="outline"
-            className="mt-3"
-            disabled={isStreaming}
-            onClick={() => void handleCheckReceipt()}
-            data-testid="check-turn-receipt"
+        {isPending && !isStreaming ? (
+          <div
+            role="status"
+            data-testid="turn-recovery-status"
+            className="my-4 rounded-2xl border border-gold/40 bg-gold/10 p-4 text-ink"
           >
-            {t('checkReceipt')}
-          </Button>
-        </div>
-      ) : null}
+            <p className="text-sm">{recoveryMessage}</p>
+            {error ? <p className="mt-2 text-xs text-ink-secondary">{error}</p> : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-3"
+              disabled={isStreaming}
+              onClick={() => void handleCheckReceipt()}
+              data-testid="check-turn-receipt"
+            >
+              {t('checkReceipt')}
+            </Button>
+          </div>
+        ) : null}
 
-      {terminalOutcome ? (
-        <div
-          role="status"
-          data-testid="terminal-outcome"
-          className="my-4 rounded-xl border border-indigo-300 bg-indigo-50 p-5 text-slate-900 dark:border-indigo-700 dark:bg-indigo-950/30 dark:text-slate-100"
-        >
-          <h2 className="text-lg font-semibold">
-            {t(outcomeStatus === 'succeeded' ? 'storySucceeded' : 'storyFailed')}
-          </h2>
-          {outcomeReason ? <p className="mt-2">{outcomeReason}</p> : null}
-          <Button
-            type="button"
-            className="mt-4"
-            onClick={() => router.push('/saves')}
-            data-testid="start-another-game"
+        {terminalOutcome ? (
+          <Card
+            role="status"
+            variant="elevated"
+            padding="lg"
+            data-testid="terminal-outcome"
+            className="my-4 text-center sm:text-left flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
           >
-            {t('startAnotherGame')}
-          </Button>
-        </div>
-      ) : null}
+            <div>
+              <h2 className="font-display text-xl font-bold text-gold">
+                {t(outcomeStatus === 'succeeded' ? 'storySucceeded' : 'storyFailed')}
+              </h2>
+              {outcomeReason ? <p className="mt-1.5 text-sm text-ink-secondary">{outcomeReason}</p> : null}
+            </div>
+            <Button
+              type="button"
+              onClick={() => router.push('/saves')}
+              data-testid="start-another-game"
+            >
+              {t('startAnotherGame')}
+            </Button>
+          </Card>
+        ) : null}
 
-      {currentLocationId && (
-        <SceneBackground
-          locationId={currentLocationId}
-          sessionId={sessionId}
-          timeOfDay={timeOfDay}
-        />
-      )}
+        <TurnErrorPanel error={error} usedFallback={usedFallback} onDismiss={clearError} />
+        {recoveryState === 'aborted' ? (
+          <p role="status" data-testid="turn-explicitly-aborted" className="my-3 text-sm text-gold">
+            {t('recoveryAborted')}
+          </p>
+        ) : null}
 
-      {npcsAtLocation.length > 0 && (
-        <div data-testid="npc-portraits" className="flex gap-3 mt-3">
-          {npcsAtLocation.map((npc) => (
-            <NPCPortrait
-              key={npc.npc_id}
-              npcId={npc.npc_id}
-              sessionId={sessionId}
+        {/* Single-tree responsive layout: Main Stage + Sticky Codex Sidebar */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start mt-4">
+          {/* Primary Narrative & Action Stage */}
+          <div className="lg:col-span-8 space-y-5 min-w-0">
+            {currentLocationId && (
+              <div className="space-y-3">
+                <SceneBackground
+                  locationId={currentLocationId}
+                  sessionId={sessionId}
+                  timeOfDay={timeOfDay}
+                />
+
+                {npcsAtLocation.length > 0 && (
+                  <div
+                    data-testid="npc-portraits"
+                    className="flex items-center gap-3 overflow-x-auto pb-1"
+                  >
+                    <span className="text-xs font-medium text-ink-muted whitespace-nowrap flex-shrink-0">
+                      {t('presentCharacters')}
+                    </span>
+                    <div className="flex items-center gap-3">
+                      {npcsAtLocation.map((npc) => (
+                        <NPCPortrait
+                          key={npc.npc_id}
+                          npcId={npc.npc_id}
+                          sessionId={sessionId}
+                          name={npc.name}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <NarrationPanel
+              narration={currentNarration}
+              isStreaming={isStreaming}
+              isComplete={isComplete}
+              streamingDuration={streamingDuration}
+              stageLabel={stageLabel}
+              fallbackNotice={streamFallbackNotice}
+              isViewingHistory={Boolean(selectedLogEntry)}
+              onReturnToLatest={() => setSelectedLogEntryId(null)}
             />
-          ))}
-        </div>
-      )}
 
-      <TurnErrorPanel error={error} usedFallback={usedFallback} onDismiss={clearError} />
-      {recoveryState === 'aborted' ? (
-        <p role="status" data-testid="turn-explicitly-aborted" className="my-3 text-sm text-amber-700 dark:text-amber-300">
-          {t('recoveryAborted')}
-        </p>
-      ) : null}
-
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-4">
-        <div className="lg:col-span-2 space-y-4">
-          <NarrationPanel narration={currentNarration} isStreaming={isStreaming} isComplete={isComplete} streamingDuration={streamingDuration} stageLabel={stageLabel} fallbackNotice={streamFallbackNotice} />
-          {/* TurnStageStatus removed - stage display is now integrated into NarrationPanel */}
-          {!terminalOutcome ? (
-            <>
-              <MvpActionsPanel
-                sessionId={sessionId}
-                isDisabled={isPending || isStreaming}
-                refreshToken={affordancesRefreshToken}
-                onSubmit={handleAction}
-              />
-              <RecommendedActions
-                actions={recommendedActions}
-                onSelect={handleAction}
-                isDisabled={isPending}
-              />
-              <ActionInput onSubmit={handleAction} isDisabled={isPending} />
-            </>
-          ) : null}
-
-          {/* Mobile: Collapsible State and Log sections below main content */}
-          <div className="lg:hidden space-y-4 pt-2">
-            <CollapsibleSection
-              id="mobile-state-section"
-              title={t('characterState')}
-              defaultOpen={true}
-              summary={
-                snapshot?.player_state && snapshot?.session_state
-                  ? `${t('hp')}: ${snapshot.player_state.hp}/${snapshot.player_state.max_hp} · ${snapshot.session_state.active_mode}`
-                  : undefined
-              }
-            >
-              <div className="px-4 pb-4">
-                <StatePanel snapshot={snapshot} />
-              </div>
-            </CollapsibleSection>
-
-            <CollapsibleSection
-              id="mobile-inventory-section"
-              title={t('inventory')}
-              defaultOpen={false}
-            >
-              <div className="px-4 pb-4">
-                <InventoryPanel sessionId={sessionId} />
-              </div>
-            </CollapsibleSection>
-
-            <CollapsibleSection
-              id="mobile-location-section"
-              title={t('locationMap')}
-              defaultOpen={false}
-            >
-              <div className="px-4 pb-4">
-                <LocationMapPanel sessionId={sessionId} currentLocationId={currentLocationId} />
-              </div>
-            </CollapsibleSection>
-
-            <CollapsibleSection
-              id="mobile-log-section"
-              title={t('adventureLog')}
-              defaultOpen={false}
-              summary={logEntries.length > 0 ? t('logEntryCount', { count: logEntries.length }) : undefined}
-            >
-              <div className="px-4 pb-4">
-                <LogPanel
-                  entries={logEntries}
-                  selectedEntryId={selectedLogEntryId}
-                  onSelectEntry={(entry) => setSelectedLogEntryId(entry.id)}
+            {!terminalOutcome ? (
+              <div className="space-y-4">
+                <RecommendedActions
+                  actions={recommendedActions}
+                  onSelect={handleAction}
+                  isDisabled={isPending}
+                />
+                <ActionInput onSubmit={handleAction} isDisabled={isPending} />
+                <MvpActionsPanel
+                  sessionId={sessionId}
+                  isDisabled={isPending || isStreaming}
+                  refreshToken={affordancesRefreshToken}
+                  onSubmit={handleAction}
                 />
               </div>
-            </CollapsibleSection>
+            ) : null}
+          </div>
 
-            <QuestJournalEntryPoint sessionId={sessionId}>
-              <CollapsibleSection
-                id="mobile-quest-section"
-                title={t('questJournal')}
-                defaultOpen={false}
-              >
-                <div className="px-4 pb-4">
-          <QuestJournalEntryPoint sessionId={sessionId} />
-                </div>
-              </CollapsibleSection>
-            </QuestJournalEntryPoint>
+          {/* Single-mounted Codex Sidebar (stacks cleanly below on mobile, sticky on desktop) */}
+          <aside className="lg:col-span-4 space-y-4 lg:sticky lg:top-20 min-w-0">
+            <StatePanel snapshot={snapshot} />
 
-            <CollapsibleSection
-              id="mobile-relationship-section"
-              title={t('relationships')}
-              defaultOpen={false}
-            >
-              <div className="px-4 pb-4">
-                <RelationshipPanel sessionId={sessionId} />
+            <div className="bg-surface rounded-2xl border border-line p-3 sm:p-4 shadow-[var(--shadow-card)]">
+              <div className="flex items-center gap-2 mb-2 px-1">
+                <span className="w-1.5 h-1.5 rotate-45 bg-gold inline-block" aria-hidden="true" />
+                <h2 className="font-display text-sm font-semibold tracking-wider text-gold">
+                  {t('codexTitle')}
+                </h2>
               </div>
-            </CollapsibleSection>
-           </div>
-         </div>
 
-        {/* Desktop: Side panel with State and Log */}
-        <div className="hidden lg:block space-y-4">
-          <StatePanel snapshot={snapshot} />
-          <InventoryPanel sessionId={sessionId} />
-          <LocationMapPanel sessionId={sessionId} currentLocationId={currentLocationId} />
-          <LogPanel
-            entries={logEntries}
-            selectedEntryId={selectedLogEntryId}
-            onSelectEntry={(entry) => setSelectedLogEntryId(entry.id)}
-          />
-          <QuestJournalPanel sessionId={sessionId} />
-          <RelationshipPanel sessionId={sessionId} />
+              <Tabs defaultTab="log">
+                <TabList>
+                  <Tab value="log">{t('tabLog')}</Tab>
+                  <Tab value="map">{t('tabMap')}</Tab>
+                  <Tab value="quests">{t('tabQuests')}</Tab>
+                  <Tab value="inventory">{t('tabInventory')}</Tab>
+                  <Tab value="relationships">{t('tabRelationships')}</Tab>
+                </TabList>
+
+                <TabPanel value="log" className="pt-3 pb-0">
+                  <LogPanel
+                    entries={logEntries}
+                    selectedEntryId={selectedLogEntryId}
+                    onSelectEntry={(entry) => setSelectedLogEntryId(entry.id)}
+                  />
+                </TabPanel>
+
+                <TabPanel value="map" className="pt-3 pb-0">
+                  <LocationMapPanel sessionId={sessionId} currentLocationId={currentLocationId} />
+                </TabPanel>
+
+                <TabPanel value="quests" className="pt-3 pb-0">
+                  <QuestJournalPanel sessionId={sessionId} />
+                </TabPanel>
+
+                <TabPanel value="inventory" className="pt-3 pb-0">
+                  <InventoryPanel sessionId={sessionId} />
+                </TabPanel>
+
+                <TabPanel value="relationships" className="pt-3 pb-0">
+                  <RelationshipPanel sessionId={sessionId} />
+                </TabPanel>
+              </Tabs>
+            </div>
+          </aside>
         </div>
       </div>
     </div>

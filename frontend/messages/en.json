@@ -21,7 +21,6 @@
     "confirm": "Confirm",
     "save": "Save",
     "delete": "Delete",
-    "cancel": "Cancel",
     "edit": "Edit",
     "create": "Create",
     "back": "Back",
@@ -140,7 +139,7 @@
       "useItem": "Use Item",
       "flee": "Flee"
     },
-    "loading": "Loading game...",
+    "loading": "Loading...",
     "error": "Failed to load game",
     "adventure": "Adventure",
     "gameSessions": "Game Sessions",
@@ -211,7 +210,7 @@
     "continueForward": "Continue Forward",
     "preparingAdventure": "Preparing your adventure...",
     "redirectingToSaves": "Redirecting to your saves...",
-"locationMap": "Location Map",
+    "locationMap": "Location Map",
     "noLocationsDiscovered": "No locations discovered yet",
     "locationsLoadError": "Failed to load locations",
     "locationsCount": "{count} locations",
@@ -225,7 +224,6 @@
     "statusBlocked": "Blocked",
     "showGraph": "Graph",
     "hideGraph": "Hide Graph",
-    "loading": "Loading...",
     "relationships": "Relationships",
     "noRelationships": "No relationships established yet",
     "totalNpcs": "NPCs Met",
@@ -274,7 +272,17 @@
     "settingsFontLarge": "Large",
     "settingsSession": "Session",
     "settingsSessionId": "Session ID",
-    "settingsReturnToSaves": "Return to Save List"
+    "settingsReturnToSaves": "Return to Save List",
+    "presentCharacters": "Present",
+    "codexTitle": "Journey Codex",
+    "tabLog": "Log",
+    "tabMap": "Map",
+    "tabQuests": "Quests",
+    "tabInventory": "Inventory",
+    "tabRelationships": "Bonds",
+    "viewingHistoryBanner": "Viewing past turn",
+    "returnToLatest": "Return to latest",
+    "backToSavesShort": "Saves"
   },
   "Combat": {
     "title": "Combat",
@@ -301,7 +309,7 @@
     "noEventsYet": "No combat events yet"
   },
   "Admin": {
-    "title": "Admin Panel",
+    "title": "Title",
     "dashboard": "Admin Dashboard",
     "worlds": "Worlds",
     "chapters": "Chapters",
@@ -326,7 +334,6 @@
     "edit": "Edit",
     "create": "Create",
     "name": "Name",
-    "title": "Title",
     "sequence": "Sequence",
     "personality": "Personality",
     "rarity": "Rarity",
@@ -417,7 +424,9 @@
     "path": "Path",
     "code": "Code",
     "confirmImport": "Confirm Import",
-    "confirmImportMessage": "Are you sure you want to import content from '{path}'? This will add factions and plot beats to the database."
+    "confirmImportMessage": "Are you sure you want to import content from '{path}'? This will add factions and plot beats to the database.",
+    "contentDraftStudio": "Content Draft Studio",
+    "contentDraftStudioDesc": "Author, validate, and publish playable story package versions"
   },
   "Debug": {
     "title": "Debug Panel",
@@ -562,7 +571,6 @@
     "noGoals": "No goals",
     "noForbiddenKnowledge": "No forbidden knowledge",
     "noRelationships": "No relationships",
-    "adminRequired": "Admin required",
     "added": "Added",
     "removed": "Removed",
     "changed": "Changed",
@@ -591,7 +599,6 @@
     "modelCallId": "Model Call ID",
     "validated": "Validated",
     "model": "Model",
-    "provider": "Provider",
     "turnDebugTitle": "Turn {turnNo} Debug Data",
     "refreshing": "Refreshing...",
     "refresh": "Refresh",
@@ -606,7 +613,6 @@
     "noLLMStages": "No LLM stage data",
     "fallbackReasons": "Fallback Reasons",
     "reasons": "reasons",
-    "modelCalls": "Model Calls",
     "calls": "calls",
     "noModelCalls": "No model call data",
     "stateDeltas": "State Deltas",
@@ -654,7 +660,6 @@
     "loadValidationAudit": "Load Validation Audit Data",
     "validationNotFound": "Validation not found",
     "validationAuditTitle": "Validation Audit",
-    "validationId": "Validation ID",
     "validationTarget": "Validation Target",
     "targetId": "Target ID",
     "overallStatus": "Overall Status",
@@ -769,7 +774,13 @@
     "readyToBegin": "Ready to Begin Your Adventure?",
     "joinPlayers": "Join thousands of players exploring infinite stories. Create your character and step into a world that responds to every choice you make.",
     "createFreeAccount": "Create Free Account",
-    "alreadyHaveAccount": "Already Have an Account?"
+    "alreadyHaveAccount": "Already Have an Account?",
+    "brandSeal": "INK",
+    "previewChapter": "Volume I · At the Mountain Gate",
+    "previewNarration": "Mist coils around the wet stone steps. A distant bell lingers as the gatekeeper narrows his eyes at the faintly glowing jade pendant at your waist...",
+    "previewAction1": "Inspect the stele inscriptions",
+    "previewAction2": "Question the gatekeeper",
+    "previewHint": "Every choice leaves its mark upon the world"
   },
   "LanguageSwitcher": {
     "label": "Language",
@@ -797,5 +808,12 @@
     "bgmMuted": "Muted",
     "play": "Play",
     "pause": "Pause"
+  },
+  "Theme": {
+    "switchToLight": "Switch to light parchment theme",
+    "switchToDark": "Switch to dark ink theme",
+    "darkLabel": "Obsidian Ink",
+    "lightLabel": "Xuan Paper",
+    "label": "Theme"
   }
 }

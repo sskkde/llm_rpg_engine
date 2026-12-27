@@ -1,7 +1,7 @@
 'use client';
 
-import React, {useCallback, useEffect, useState} from 'react';
-import {useTranslations} from 'next-intl';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
@@ -85,27 +85,29 @@ export function CombatPanel({ combatId, onCombatEnd }: CombatPanelProps) {
   const enemies = combat.participants.filter((p) => !p.is_player);
 
   return (
-    <Card className="p-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-4">
-        <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-          {t('title')}
-        </h2>
-        <Badge variant={isActive ? 'warning' : 'success'} className="self-start sm:self-auto">
-          {combat.status}
-        </Badge>
+    <Card variant="elevated" padding="md">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-3 mb-4 border-b border-line">
+        <div className="flex items-center gap-2.5">
+          <span className="w-1.5 h-1.5 rotate-45 bg-cinnabar inline-block" aria-hidden="true" />
+          <h2 className="font-display text-lg font-semibold text-ink">
+            {t('title')}
+          </h2>
+        </div>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <span className="text-xs font-mono text-ink-muted">
+            {t('round', { roundNumber: combat.current_round })}
+          </span>
+          <Badge variant={isActive ? 'warning' : 'success'}>
+            {combat.status}
+          </Badge>
+        </div>
       </div>
 
-      {error && <ErrorMessage message={error} variant="card" onDismiss={() => setError(null)} />}
-
-      <div className="mb-4">
-        <p className="text-sm text-slate-500 dark:text-slate-400 mb-2">
-          {t('round', {roundNumber: combat.current_round})}
-        </p>
-      </div>
+      {error && <ErrorMessage message={error} variant="card" className="mb-4" onDismiss={() => setError(null)} />}
 
       {player && (
         <div className="mb-4">
-          <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-2">{t('you')}</h3>
+          <h3 className="text-xs font-medium uppercase tracking-wider text-ink-muted mb-2">{t('you')}</h3>
           <CombatParticipantCard
             participant={player}
             isSelected={false}
@@ -116,7 +118,7 @@ export function CombatPanel({ combatId, onCombatEnd }: CombatPanelProps) {
       )}
 
       <div className="mb-4">
-        <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-2">{t('enemies')}</h3>
+        <h3 className="text-xs font-medium uppercase tracking-wider text-ink-muted mb-2">{t('enemies')}</h3>
         <div className="space-y-2">
           {enemies.map((enemy) => (
             <CombatParticipantCard
@@ -144,8 +146,8 @@ export function CombatPanel({ combatId, onCombatEnd }: CombatPanelProps) {
         </Button>
       )}
 
-      <div className="mt-4">
-        <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-2">{t('events')}</h3>
+      <div className="mt-5 pt-4 border-t border-line">
+        <h3 className="text-xs font-medium uppercase tracking-wider text-ink-muted mb-2">{t('events')}</h3>
         <CombatEventFeed events={events} />
       </div>
     </Card>

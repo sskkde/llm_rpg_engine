@@ -153,12 +153,12 @@ export function ReplayControls({ sessionId, maxTurn = 100 }: ReplayControlsProps
             <h4 className="text-sm font-medium">
               {t('turn')} {step.turn_no}
             </h4>
-            <span className="text-xs text-slate-500">
+            <span className="text-xs text-ink-muted">
               {isExpanded ? '▼' : '▶'}
             </span>
           </div>
           {step.player_input && (
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+            <p className="text-xs text-ink-secondary mt-1">
               {step.player_input}
             </p>
           )}
@@ -167,35 +167,35 @@ export function ReplayControls({ sessionId, maxTurn = 100 }: ReplayControlsProps
         {isExpanded && (
           <div className="mt-4 space-y-4">
             <div>
-              <h5 className="text-xs font-medium text-slate-500 mb-1">
+              <h5 className="text-xs font-medium text-ink-muted mb-1">
                 {t('stateBefore')}
               </h5>
-              <pre className="text-xs bg-slate-50 dark:bg-slate-800 p-2 rounded overflow-auto max-h-[200px]">
+              <pre className="text-xs bg-subtle/60 p-2 rounded overflow-auto max-h-[200px]">
                 {JSON.stringify(step.state_before, null, 2)}
               </pre>
             </div>
 
             <div>
-              <h5 className="text-xs font-medium text-slate-500 mb-1">
+              <h5 className="text-xs font-medium text-ink-muted mb-1">
                 {t('stateAfter')}
               </h5>
-              <pre className="text-xs bg-slate-50 dark:bg-slate-800 p-2 rounded overflow-auto max-h-[200px]">
+              <pre className="text-xs bg-subtle/60 p-2 rounded overflow-auto max-h-[200px]">
                 {JSON.stringify(step.state_after, null, 2)}
               </pre>
             </div>
 
             {step.events.length > 0 && (
               <div>
-                <h5 className="text-xs font-medium text-slate-500 mb-1">
+                <h5 className="text-xs font-medium text-ink-muted mb-1">
                   {t('events')}
                 </h5>
                 <div className="space-y-1">
                   {step.events.map((event) => (
                     <div
                       key={event.event_id}
-                      className="text-xs p-2 bg-slate-50 dark:bg-slate-800 rounded"
+                      className="text-xs p-2 bg-subtle/60 rounded"
                     >
-                      <span className="text-slate-500">{event.event_type}</span>
+                      <span className="text-ink-muted">{event.event_type}</span>
                       : {event.summary}
                     </div>
                   ))}
@@ -219,7 +219,7 @@ export function ReplayControls({ sessionId, maxTurn = 100 }: ReplayControlsProps
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-sm font-medium text-ink-secondary mb-1">
               {t('startTurn')}
             </label>
             <input
@@ -228,12 +228,12 @@ export function ReplayControls({ sessionId, maxTurn = 100 }: ReplayControlsProps
               max={maxTurn}
               value={startTurn}
               onChange={(e) => setStartTurn(parseInt(e.target.value, 10) || 1)}
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 border border-line rounded-md bg-subtle text-ink"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-sm font-medium text-ink-secondary mb-1">
               {t('endTurn')}
             </label>
             <input
@@ -242,18 +242,18 @@ export function ReplayControls({ sessionId, maxTurn = 100 }: ReplayControlsProps
               max={maxTurn}
               value={endTurn}
               onChange={(e) => setEndTurn(parseInt(e.target.value, 10) || 1)}
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 border border-line rounded-md bg-subtle text-ink"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-sm font-medium text-ink-secondary mb-1">
               {t('perspective')}
             </label>
             <select
               value={perspective}
               onChange={(e) => setPerspective(e.target.value as ReplayPerspective)}
-              className="w-full px-3 py-2 border border-slate-300 dark:border-slate-600 rounded-md bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100"
+              className="w-full px-3 py-2 border border-line rounded-md bg-subtle text-ink"
             >
               {perspectiveOptions.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -261,7 +261,7 @@ export function ReplayControls({ sessionId, maxTurn = 100 }: ReplayControlsProps
                 </option>
               ))}
             </select>
-            <p className="text-xs text-slate-500 mt-1">
+            <p className="text-xs text-ink-muted mt-1">
               {perspectiveOptions.find((o) => o.value === perspective)?.description}
             </p>
           </div>
@@ -282,7 +282,7 @@ export function ReplayControls({ sessionId, maxTurn = 100 }: ReplayControlsProps
 
       {isLoading && (
         <Card className="p-6">
-          <p className="text-slate-500">{t('loadingDebugData')}</p>
+          <p className="text-ink-muted">{t('loadingDebugData')}</p>
         </Card>
       )}
 
@@ -292,29 +292,29 @@ export function ReplayControls({ sessionId, maxTurn = 100 }: ReplayControlsProps
 
           <div className="mb-4 grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
             <div>
-              <span className="text-slate-500">{t('totalSteps')}:</span>{' '}
+              <span className="text-ink-muted">{t('totalSteps')}:</span>{' '}
               <span className="font-medium">{replayResult.total_steps}</span>
             </div>
             <div>
-              <span className="text-slate-500">{t('totalEvents')}:</span>{' '}
+              <span className="text-ink-muted">{t('totalEvents')}:</span>{' '}
               <span className="font-medium">{replayResult.total_events}</span>
             </div>
             <div>
-              <span className="text-slate-500">{t('success')}:</span>{' '}
+              <span className="text-ink-muted">{t('success')}:</span>{' '}
               <span className={replayResult.success ? 'text-green-600' : 'text-red-600'}>
                 {replayResult.success ? t('pass') : t('fail')}
               </span>
             </div>
             {replayResult.replay_duration_ms && (
               <div>
-                <span className="text-slate-500">{t('duration')}:</span>{' '}
+                <span className="text-ink-muted">{t('duration')}:</span>{' '}
                 <span className="font-medium">{replayResult.replay_duration_ms}ms</span>
               </div>
             )}
           </div>
 
           {replayResult.error_message && (
-            <div className="mb-4 p-2 bg-red-50 dark:bg-red-900/20 rounded text-red-700 dark:text-red-300 text-sm">
+            <div className="mb-4 p-2 bg-cinnabar/10 rounded text-cinnabar text-sm">
               {replayResult.error_message}
             </div>
           )}
@@ -331,24 +331,24 @@ export function ReplayControls({ sessionId, maxTurn = 100 }: ReplayControlsProps
 
           <div className="mb-4 grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
             <div>
-              <span className="text-slate-500">{t('deterministic')}:</span>{' '}
+              <span className="text-ink-muted">{t('deterministic')}:</span>{' '}
               <span className={reportResult.deterministic ? 'text-green-600' : 'text-yellow-600'}>
                 {reportResult.deterministic ? t('pass') : t('warning')}
               </span>
             </div>
             <div>
-              <span className="text-slate-500">{t('llmCalls')}:</span>{' '}
+              <span className="text-ink-muted">{t('llmCalls')}:</span>{' '}
               <span className="font-medium">{reportResult.llm_calls_made}</span>
             </div>
             <div>
-              <span className="text-slate-500">{t('events')}:</span>{' '}
+              <span className="text-ink-muted">{t('events')}:</span>{' '}
               <span className="font-medium">{reportResult.replayed_event_count}</span>
             </div>
           </div>
 
           {reportResult.warnings.length > 0 && (
             <div className="mb-4">
-              <h5 className="text-xs font-medium text-slate-500 mb-1">{t('warnings')}</h5>
+              <h5 className="text-xs font-medium text-ink-muted mb-1">{t('warnings')}</h5>
               <div className="space-y-1">
                 {reportResult.warnings.map((warning, i) => (
                   <div key={i} className="text-xs p-2 bg-yellow-50 dark:bg-yellow-900/20 rounded text-yellow-700 dark:text-yellow-300">
@@ -361,11 +361,11 @@ export function ReplayControls({ sessionId, maxTurn = 100 }: ReplayControlsProps
 
           {reportResult.state_diff.entries.length > 0 && (
             <div>
-              <h5 className="text-xs font-medium text-slate-500 mb-2">{t('stateDiff')}</h5>
+              <h5 className="text-xs font-medium text-ink-muted mb-2">{t('stateDiff')}</h5>
               <div className="space-y-2 max-h-[400px] overflow-y-auto">
                 {reportResult.state_diff.entries.map((entry, i) => (
-                  <div key={i} className="text-xs p-2 bg-slate-50 dark:bg-slate-800 rounded">
-                    <div className="font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  <div key={i} className="text-xs p-2 bg-subtle/60 rounded">
+                    <div className="font-medium text-ink-secondary mb-1">
                       {entry.operation}: {entry.path}
                     </div>
                     <div className="grid grid-cols-2 gap-2">

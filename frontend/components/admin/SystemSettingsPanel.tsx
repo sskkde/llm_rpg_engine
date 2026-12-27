@@ -113,24 +113,24 @@ export function SystemSettingsPanel() {
   return (
     <div className="space-y-6">
       {successMessage && (
-        <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 rounded-lg p-4">
+        <div className="bg-jade/10 border border-jade/30 rounded-lg p-4">
           <p className="text-green-800 dark:text-green-200">{successMessage}</p>
         </div>
       )}
 
-      <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-6">
-        <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">{t('llmSettings')}</h3>
+      <div className="bg-surface rounded-lg border border-line p-6">
+        <h3 className="text-lg font-semibold text-ink mb-4">{t('llmSettings')}</h3>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label htmlFor="providerMode" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label htmlFor="providerMode" className="block text-sm font-medium text-ink-secondary mb-1">
               {t('providerMode')}
             </label>
             <select
               id="providerMode"
               value={providerMode}
               onChange={(e) => setProviderMode(e.target.value as 'auto' | 'openai' | 'mock' | 'custom')}
-              className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+              className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
             >
               <option value="auto">{t('auto')}</option>
               <option value="openai">{t('openai')}</option>
@@ -140,7 +140,7 @@ export function SystemSettingsPanel() {
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-sm font-medium text-ink-secondary mb-1">
               {t('defaultModel')}
             </label>
             <input
@@ -148,12 +148,12 @@ export function SystemSettingsPanel() {
               value={defaultModel}
               onChange={(e) => setDefaultModel(e.target.value)}
               placeholder="gpt-4"
-              className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+              className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-sm font-medium text-ink-secondary mb-1">
               {t('temperature')}
             </label>
             <input
@@ -163,12 +163,12 @@ export function SystemSettingsPanel() {
               min={0}
               max={2}
               step={0.1}
-              className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+              className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
             />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-sm font-medium text-ink-secondary mb-1">
               {t('maxTokens')}
             </label>
             <input
@@ -177,16 +177,16 @@ export function SystemSettingsPanel() {
               onChange={(e) => setMaxTokens(parseInt(e.target.value))}
               min={1}
               max={8000}
-              className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+              className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
             />
           </div>
         </div>
 
         <div className="mt-4">
-          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+          <label className="block text-sm font-medium text-ink-secondary mb-1">
             {t('openaiApiKey')}
           </label>
-          <div className="text-sm text-slate-600 dark:text-slate-400 mb-2">
+          <div className="text-sm text-ink-secondary mb-2">
             {settings.llm.openai_api_key.configured ? (
               <span>{t('keyConfigured')} (****{settings.llm.openai_api_key.last4})</span>
             ) : (
@@ -233,13 +233,13 @@ export function SystemSettingsPanel() {
               value={secretValue}
               onChange={(e) => setSecretValue(e.target.value)}
               placeholder={t('enterNewKey')}
-              className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+              className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
             />
           )}
         </div>
 
         <div className="mt-4">
-          <label htmlFor="customBaseUrl" className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+          <label htmlFor="customBaseUrl" className="block text-sm font-medium text-ink-secondary mb-1">
             {t('customBaseUrl')}
           </label>
           <input
@@ -248,15 +248,15 @@ export function SystemSettingsPanel() {
             value={customBaseUrl}
             onChange={(e) => setCustomBaseUrl(e.target.value)}
             placeholder={t('customBaseUrlPlaceholder')}
-            className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+            className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
           />
         </div>
 
         <div className="mt-4">
-          <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+          <label className="block text-sm font-medium text-ink-secondary mb-1">
             {t('customApiKey')}
           </label>
-          <div className="text-sm text-slate-600 dark:text-slate-400 mb-2">
+          <div className="text-sm text-ink-secondary mb-2">
             {settings.llm.custom_api_key?.configured ? (
               <span>{t('keyConfigured')} (****{settings.llm.custom_api_key.last4})</span>
             ) : (
@@ -303,14 +303,14 @@ export function SystemSettingsPanel() {
               value={customSecretValue}
               onChange={(e) => setCustomSecretValue(e.target.value)}
               placeholder={t('enterNewKey')}
-              className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+              className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
             />
           )}
         </div>
       </div>
 
-      <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-6">
-        <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">{t('opsSettings')}</h3>
+      <div className="bg-surface rounded-lg border border-line p-6">
+        <h3 className="text-lg font-semibold text-ink mb-4">{t('opsSettings')}</h3>
 
         <div className="space-y-3">
           <label className="flex items-center gap-3">
@@ -318,9 +318,9 @@ export function SystemSettingsPanel() {
               type="checkbox"
               checked={registrationEnabled}
               onChange={(e) => setRegistrationEnabled(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300"
+              className="h-4 w-4 rounded border-line"
             />
-            <span className="text-sm text-slate-700 dark:text-slate-300">{t('registrationEnabled')}</span>
+            <span className="text-sm text-ink-secondary">{t('registrationEnabled')}</span>
           </label>
 
           <label className="flex items-center gap-3">
@@ -328,9 +328,9 @@ export function SystemSettingsPanel() {
               type="checkbox"
               checked={maintenanceMode}
               onChange={(e) => setMaintenanceMode(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300"
+              className="h-4 w-4 rounded border-line"
             />
-            <span className="text-sm text-slate-700 dark:text-slate-300">{t('maintenanceMode')}</span>
+            <span className="text-sm text-ink-secondary">{t('maintenanceMode')}</span>
           </label>
 
           <label className="flex items-center gap-3">
@@ -338,9 +338,9 @@ export function SystemSettingsPanel() {
               type="checkbox"
               checked={debugEnabled}
               onChange={(e) => setDebugEnabled(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300"
+              className="h-4 w-4 rounded border-line"
             />
-            <span className="text-sm text-slate-700 dark:text-slate-300">{t('debugEnabled')}</span>
+            <span className="text-sm text-ink-secondary">{t('debugEnabled')}</span>
           </label>
         </div>
       </div>

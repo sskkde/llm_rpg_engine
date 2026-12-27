@@ -1,8 +1,8 @@
 'use client';
 
-import React, {use, useCallback, useEffect, useState} from 'react';
-import {useFormatter, useTranslations} from 'next-intl';
-import {useRouter} from '@/i18n/navigation';
+import React, { use, useCallback, useEffect, useState } from 'react';
+import { useFormatter, useTranslations } from 'next-intl';
+import { useRouter } from '@/i18n/navigation';
 import { ProtectedRoute } from '@/components/ui/ProtectedRoute';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -11,7 +11,7 @@ import { Loading } from '@/components/ui/Loading';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { SessionList } from '@/components/saves/SessionList';
 import { MvpPlayerFlow } from '@/components/game/MvpPlayerFlow';
-import {getSaveSlot, getWorldState, loadSession, manualSave} from '@/lib/api';
+import { getSaveSlot, getWorldState, loadSession, manualSave } from '@/lib/api';
 import type { SaveSlotDetail } from '@/types/api';
 
 export default function SaveDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -94,7 +94,7 @@ function SaveDetailContent({ saveId }: { saveId: string }) {
 
   if (isLoading) {
     return (
-      <div className="flex justify-center py-12">
+      <div className="min-h-[calc(100vh-4rem)] flex justify-center items-center py-12 bg-canvas">
         <Loading size="lg" text={t('loadingDetails')} />
       </div>
     );
@@ -102,7 +102,7 @@ function SaveDetailContent({ saveId }: { saveId: string }) {
 
   if (error) {
     return (
-      <div className="max-w-4xl mx-auto px-4 py-8">
+      <div className="max-w-4xl mx-auto px-4 py-10">
         <ErrorMessage message={error} variant="card" onRetry={fetchSave} />
         <div className="mt-4">
           <Button variant="ghost" onClick={() => router.push('/saves')}>
@@ -116,46 +116,59 @@ function SaveDetailContent({ saveId }: { saveId: string }) {
   if (!save) return null;
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div className="mb-6">
-        <Button variant="ghost" onClick={() => router.push('/saves')}>
-          &larr; {t('backToSaves')}
-        </Button>
-      </div>
-
-      <Card className="p-6 mb-8">
-        <div className="flex items-center gap-3 mb-4">
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-            {save.name || t('saveSlot', {slotNumber: save.slot_number})}
-          </h1>
-          <Badge variant="info">{t('slotNumber', {slotNumber: save.slot_number})}</Badge>
+    <div className="min-h-[calc(100vh-4rem)] bg-canvas ink-atmosphere">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <div className="mb-6">
+          <Button variant="ghost" size="sm" onClick={() => router.push('/saves')}>
+            <svg className="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} d="M15 19l-7-7 7-7" />
+            </svg>
+            {t('backToSaves')}
+          </Button>
         </div>
-        <p className="text-slate-600 dark:text-slate-400">
-          {t('created', {date: format.dateTime(new Date(save.created_at), {dateStyle: 'medium', timeStyle: 'short'})})}
-        </p>
-      </Card>
 
-      <MvpPlayerFlow onStarted={handleStartNewGame} />
+        <Card variant="elevated" padding="lg" className="mb-8">
+          <div className="flex flex-wrap items-center gap-3 mb-2">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-ink">
+              {save.name || t('saveSlot', { slotNumber: save.slot_number })}
+            </h1>
+            <Badge variant="default" size="md">
+              {t('slotNumber', { slotNumber: save.slot_number })}
+            </Badge>
+          </div>
+          <p className="text-sm text-ink-secondary">
+            {t('created', {
+              date: format.dateTime(new Date(save.created_at), { dateStyle: 'medium', timeStyle: 'short' }),
+            })}
+          </p>
+        </Card>
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-4">
-        <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
-          {t('sessions')}
-        </h2>
-        <Button
-          variant="outline"
-          onClick={handleStartLegacyGame}
-          isLoading={isStartingGame}
-          disabled={isStartingGame}
-          data-testid="start-legacy-game"
-        >
-          {isStartingGame ? t('startingGame') : t('startLegacyGame')}
-        </Button>
+        <MvpPlayerFlow onStarted={handleStartNewGame} />
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-4 mt-8">
+          <h2 className="font-display text-xl font-semibold text-ink">
+            {t('sessions')}
+          </h2>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleStartLegacyGame}
+            isLoading={isStartingGame}
+            disabled={isStartingGame}
+            data-testid="start-legacy-game"
+          >
+            {isStartingGame ? t('startingGame') : t('startLegacyGame')}
+          </Button>
+        </div>
+
+        <Card padding="md">
+          <SessionList
+            sessions={save.sessions || []}
+            isLoading={false}
+            onLoadSession={handleLoadSession}
+          />
+        </Card>
       </div>
-      <SessionList
-        sessions={save.sessions || []}
-        isLoading={false}
-        onLoadSession={handleLoadSession}
-      />
     </div>
   );
 }

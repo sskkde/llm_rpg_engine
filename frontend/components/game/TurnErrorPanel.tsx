@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import {useTranslations} from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
 
 interface TurnErrorPanelProps {
@@ -16,9 +16,9 @@ export function TurnErrorPanel({ error, usedFallback, onDismiss }: TurnErrorPane
   if (!error && !usedFallback) return null;
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2 my-3">
       {usedFallback && (
-        <div className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-lg p-3 text-sm text-yellow-800 dark:text-yellow-300">
+        <div className="bg-gold/10 border border-gold/30 rounded-xl p-3 text-sm text-gold">
           {t('streamingUnavailable')}
         </div>
       )}

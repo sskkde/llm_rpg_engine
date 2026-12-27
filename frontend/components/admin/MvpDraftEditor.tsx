@@ -575,15 +575,15 @@ export function MvpDraftEditor() {
   };
 
   if (isLoading && !activeDraft && drafts.length === 0) {
-    return <div role="status" className="rounded-lg border border-slate-200 bg-white p-6 text-slate-600">正在读取数据库草稿…</div>;
+    return <div role="status" className="rounded-lg border border-line bg-white p-6 text-ink-secondary">正在读取数据库草稿…</div>;
   }
 
   return (
     <section className="space-y-6" data-testid="mvp-draft-editor">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-semibold text-slate-900 dark:text-slate-100">MVP 数据库草稿编辑器</h2>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
+          <h2 className="text-2xl font-semibold text-ink">MVP 数据库草稿编辑器</h2>
+          <p className="mt-2 text-sm text-ink-secondary">
             草稿按修订号保存；发布后生成不可变版本。后续修改请继续编辑草稿并发布新版本。
           </p>
         </div>
@@ -605,10 +605,10 @@ export function MvpDraftEditor() {
       )}
 
       <div className="grid gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <aside className="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-700 dark:bg-slate-800">
-          <h3 className="font-semibold text-slate-900 dark:text-slate-100">已保存草稿</h3>
+        <aside className="rounded-lg border border-line bg-white p-4 border-line bg-surface">
+          <h3 className="font-semibold text-ink">已保存草稿</h3>
           {drafts.length === 0 ? (
-            <p className="mt-3 text-sm text-slate-500">暂无草稿。创建草稿后可在此恢复。</p>
+            <p className="mt-3 text-sm text-ink-muted">暂无草稿。创建草稿后可在此恢复。</p>
           ) : (
             <ul className="mt-3 space-y-2">
               {drafts.map((draft) => (
@@ -618,10 +618,10 @@ export function MvpDraftEditor() {
                     onClick={() => void handleSelectDraft(draft.id)}
                     aria-current={activeDraft?.id === draft.id ? 'true' : undefined}
                     disabled={isLoading || isSaving || isValidating || isPublishing || isStartingTrial}
-                    className={`w-full rounded-md border p-3 text-left disabled:opacity-50 ${activeDraft?.id === draft.id ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-900/20' : 'border-slate-200 dark:border-slate-600'}`}
+                    className={`w-full rounded-md border p-3 text-left disabled:opacity-50 ${activeDraft?.id === draft.id ? 'border-gold bg-gold/10' : 'border-line'}`}
                   >
-                    <span className="block font-medium text-slate-900 dark:text-slate-100">{draft.title}</span>
-                    <span className="block text-xs text-slate-500">修订 {draft.revision}</span>
+                    <span className="block font-medium text-ink">{draft.title}</span>
+                    <span className="block text-xs text-ink-muted">修订 {draft.revision}</span>
                   </button>
                 </li>
               ))}
@@ -633,47 +633,47 @@ export function MvpDraftEditor() {
           {activeDraft ? (
             <>
               <fieldset disabled={isLoading || isSaving || isValidating || isPublishing} className="min-w-0 space-y-5 border-0 p-0">
-              <section className="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-800">
+              <section className="rounded-lg border border-line bg-white p-5 border-line bg-surface">
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-lg font-semibold">草稿内容</h3>
-                  <span data-testid="draft-revision" className="text-sm text-slate-500">数据库修订：{activeDraft.revision}{isDirty ? '（有未保存修改）' : ''}</span>
+                  <span data-testid="draft-revision" className="text-sm text-ink-muted">数据库修订：{activeDraft.revision}{isDirty ? '（有未保存修改）' : ''}</span>
                 </div>
                 <div className="grid gap-4 md:grid-cols-2">
                   <label className="block text-sm font-medium">草稿标题
-                    <input aria-label="草稿标题" value={draftTitle} onChange={(event) => {setDraftTitle(event.target.value); markDirty();}} className="mt-1 w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900" />
+                    <input aria-label="草稿标题" value={draftTitle} onChange={(event) => {setDraftTitle(event.target.value); markDirty();}} className="mt-1 w-full rounded border border-line bg-white px-3 py-2 text-sm border-line bg-subtle" />
                   </label>
                   <label className="block text-sm font-medium">内容包 ID
-                    <input aria-label="内容包 ID" value={packageId} onChange={(event) => {setPackageId(event.target.value); markDirty();}} className="mt-1 w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900" />
+                    <input aria-label="内容包 ID" value={packageId} onChange={(event) => {setPackageId(event.target.value); markDirty();}} className="mt-1 w-full rounded border border-line bg-white px-3 py-2 text-sm border-line bg-subtle" />
                   </label>
                   <label className="block text-sm font-medium">内容包名称
-                    <input aria-label="内容包名称" value={packageName} onChange={(event) => {setPackageName(event.target.value); markDirty();}} className="mt-1 w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900" />
+                    <input aria-label="内容包名称" value={packageName} onChange={(event) => {setPackageName(event.target.value); markDirty();}} className="mt-1 w-full rounded border border-line bg-white px-3 py-2 text-sm border-line bg-subtle" />
                   </label>
                   <label className="block text-sm font-medium">内容包版本
-                    <input aria-label="内容包版本" value={packageVersion} onChange={(event) => {setPackageVersion(event.target.value); markDirty();}} className="mt-1 w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900" />
+                    <input aria-label="内容包版本" value={packageVersion} onChange={(event) => {setPackageVersion(event.target.value); markDirty();}} className="mt-1 w-full rounded border border-line bg-white px-3 py-2 text-sm border-line bg-subtle" />
                   </label>
                   <label className="block text-sm font-medium md:col-span-2">世界名称
-                    <input aria-label="世界名称" value={worldName} onChange={(event) => {setWorldName(event.target.value); markDirty();}} className="mt-1 w-full rounded border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-900" />
+                    <input aria-label="世界名称" value={worldName} onChange={(event) => {setWorldName(event.target.value); markDirty();}} className="mt-1 w-full rounded border border-line bg-white px-3 py-2 text-sm border-line bg-subtle" />
                   </label>
                 </div>
               </section>
 
-              <section className="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-800">
+              <section className="rounded-lg border border-line bg-white p-5 border-line bg-surface">
                 <div className="mb-4 flex items-center justify-between gap-3">
-                  <div><h3 className="text-lg font-semibold">地点与路线</h3><p className="text-xs text-slate-500">编辑地点基础信息与双向/单向路线。</p></div>
+                  <div><h3 className="text-lg font-semibold">地点与路线</h3><p className="text-xs text-ink-muted">编辑地点基础信息与双向/单向路线。</p></div>
                   <Button variant="secondary" onClick={addLocation}>添加地点</Button>
                 </div>
                 <div className="space-y-3">
                   {locations.map((location, index) => (
-                    <fieldset key={`location-${index}`} className="grid gap-3 rounded border border-slate-200 p-3 md:grid-cols-[1fr_1fr_2fr_auto] dark:border-slate-600">
-                      <legend className="px-1 text-xs text-slate-500">地点 {index + 1}</legend>
+                    <fieldset key={`location-${index}`} className="grid gap-3 rounded border border-line p-3 md:grid-cols-[1fr_1fr_2fr_auto] border-line">
+                      <legend className="px-1 text-xs text-ink-muted">地点 {index + 1}</legend>
                       <label className="text-sm">地点 ID
-                        <input aria-label={`地点 ${index + 1} ID`} value={location.id} onChange={(event) => updateLocation(index, {id: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 dark:bg-slate-900" />
+                        <input aria-label={`地点 ${index + 1} ID`} value={location.id} onChange={(event) => updateLocation(index, {id: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 bg-subtle" />
                       </label>
                       <label className="text-sm">地点名称
-                        <input aria-label={`地点 ${index + 1} 名称`} value={location.name} onChange={(event) => updateLocation(index, {name: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 dark:bg-slate-900" />
+                        <input aria-label={`地点 ${index + 1} 名称`} value={location.name} onChange={(event) => updateLocation(index, {name: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 bg-subtle" />
                       </label>
                       <label className="text-sm">地点描述
-                        <input aria-label={`地点 ${index + 1} 描述`} value={location.description} onChange={(event) => updateLocation(index, {description: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 dark:bg-slate-900" />
+                        <input aria-label={`地点 ${index + 1} 描述`} value={location.description} onChange={(event) => updateLocation(index, {description: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 bg-subtle" />
                       </label>
                       <Button variant="ghost" onClick={() => {setLocations((current) => current.filter((_, itemIndex) => itemIndex !== index)); markDirty();}}>删除</Button>
                     </fieldset>
@@ -685,20 +685,20 @@ export function MvpDraftEditor() {
                 </div>
                 <div className="mt-3 space-y-3">
                   {routes.map((route, index) => (
-                    <fieldset key={`route-${index}`} className="grid gap-3 rounded border border-slate-200 p-3 md:grid-cols-[1fr_1fr_8rem_auto_auto] dark:border-slate-600">
-                      <legend className="px-1 text-xs text-slate-500">路线 {index + 1}</legend>
+                    <fieldset key={`route-${index}`} className="grid gap-3 rounded border border-line p-3 md:grid-cols-[1fr_1fr_8rem_auto_auto] border-line">
+                      <legend className="px-1 text-xs text-ink-muted">路线 {index + 1}</legend>
                       <label className="text-sm">起点
-                        <select aria-label={`路线 ${index + 1} 起点`} value={route.from} onChange={(event) => updateRoute(index, {from: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 dark:bg-slate-900">
+                        <select aria-label={`路线 ${index + 1} 起点`} value={route.from} onChange={(event) => updateRoute(index, {from: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 bg-subtle">
                           {locations.map((location) => <option key={location.id} value={location.id}>{location.name || location.id}</option>)}
                         </select>
                       </label>
                       <label className="text-sm">终点
-                        <select aria-label={`路线 ${index + 1} 终点`} value={route.to} onChange={(event) => updateRoute(index, {to: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 dark:bg-slate-900">
+                        <select aria-label={`路线 ${index + 1} 终点`} value={route.to} onChange={(event) => updateRoute(index, {to: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 bg-subtle">
                           {locations.map((location) => <option key={location.id} value={location.id}>{location.name || location.id}</option>)}
                         </select>
                       </label>
                       <label className="text-sm">耗时 tick
-                        <input aria-label={`路线 ${index + 1} 耗时`} type="number" min="1" value={route.travel_ticks} onChange={(event) => updateRoute(index, {travel_ticks: Number(event.target.value)})} className="mt-1 w-full rounded border px-2 py-1.5 dark:bg-slate-900" />
+                        <input aria-label={`路线 ${index + 1} 耗时`} type="number" min="1" value={route.travel_ticks} onChange={(event) => updateRoute(index, {travel_ticks: Number(event.target.value)})} className="mt-1 w-full rounded border px-2 py-1.5 bg-subtle" />
                       </label>
                       <label className="flex items-center gap-2 text-sm">
                         <input aria-label={`路线 ${index + 1} 双向`} type="checkbox" checked={route.bidirectional} onChange={(event) => updateRoute(index, {bidirectional: event.target.checked})} />双向
@@ -706,32 +706,32 @@ export function MvpDraftEditor() {
                       <Button variant="ghost" onClick={() => {setRoutes((current) => current.filter((_, itemIndex) => itemIndex !== index)); markDirty();}}>删除</Button>
                     </fieldset>
                   ))}
-                  {routes.length === 0 && <p className="text-sm text-slate-500">尚未添加路线。</p>}
+                  {routes.length === 0 && <p className="text-sm text-ink-muted">尚未添加路线。</p>}
                 </div>
               </section>
 
-              <section className="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-800">
+              <section className="rounded-lg border border-line bg-white p-5 border-line bg-surface">
                 <div className="mb-4 flex items-center justify-between gap-3">
-                  <div><h3 className="text-lg font-semibold">NPC 基础资料</h3><p className="text-xs text-slate-500">编辑角色 ID、名称、描述与初始地点。</p></div>
+                  <div><h3 className="text-lg font-semibold">NPC 基础资料</h3><p className="text-xs text-ink-muted">编辑角色 ID、名称、描述与初始地点。</p></div>
                   <Button variant="secondary" onClick={addCharacter}>添加 NPC</Button>
                 </div>
                 <div className="space-y-3">
                   {characters.map((character, index) => (
-                    <fieldset key={`character-${index}`} className="grid gap-3 rounded border border-slate-200 p-3 md:grid-cols-2 dark:border-slate-600">
-                      <legend className="px-1 text-xs text-slate-500">NPC {index + 1}</legend>
+                    <fieldset key={`character-${index}`} className="grid gap-3 rounded border border-line p-3 md:grid-cols-2 border-line">
+                      <legend className="px-1 text-xs text-ink-muted">NPC {index + 1}</legend>
                       <label className="text-sm">NPC ID
-                        <input aria-label={`NPC ${index + 1} ID`} value={character.id} onChange={(event) => updateCharacter(index, {id: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 dark:bg-slate-900" />
+                        <input aria-label={`NPC ${index + 1} ID`} value={character.id} onChange={(event) => updateCharacter(index, {id: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 bg-subtle" />
                       </label>
                       <label className="text-sm">NPC 名称
-                        <input aria-label={`NPC ${index + 1} 名称`} value={character.name} onChange={(event) => updateCharacter(index, {name: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 dark:bg-slate-900" />
+                        <input aria-label={`NPC ${index + 1} 名称`} value={character.name} onChange={(event) => updateCharacter(index, {name: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 bg-subtle" />
                       </label>
                       <label className="text-sm">初始地点
-                        <select aria-label={`NPC ${index + 1} 初始地点`} value={character.initial_location_id} onChange={(event) => updateCharacter(index, {initial_location_id: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 dark:bg-slate-900">
+                        <select aria-label={`NPC ${index + 1} 初始地点`} value={character.initial_location_id} onChange={(event) => updateCharacter(index, {initial_location_id: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 bg-subtle">
                           {locations.map((location) => <option key={location.id} value={location.id}>{location.name || location.id}</option>)}
                         </select>
                       </label>
                       <label className="text-sm">描述
-                        <input aria-label={`NPC ${index + 1} 描述`} value={character.description} onChange={(event) => updateCharacter(index, {description: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 dark:bg-slate-900" />
+                        <input aria-label={`NPC ${index + 1} 描述`} value={character.description} onChange={(event) => updateCharacter(index, {description: event.target.value})} className="mt-1 w-full rounded border px-2 py-1.5 bg-subtle" />
                       </label>
                       <div className="flex items-center justify-between md:col-span-2">
                         <label className="flex items-center gap-2 text-sm"><input aria-label={`NPC ${index + 1} 存活`} type="checkbox" checked={character.alive} onChange={(event) => updateCharacter(index, {alive: event.target.checked})} />初始存活</label>
@@ -739,19 +739,19 @@ export function MvpDraftEditor() {
                       </div>
                     </fieldset>
                   ))}
-                  {characters.length === 0 && <p className="text-sm text-slate-500">尚未添加 NPC。</p>}
+                  {characters.length === 0 && <p className="text-sm text-ink-muted">尚未添加 NPC。</p>}
                 </div>
               </section>
 
-              <section className="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-800">
+              <section className="rounded-lg border border-line bg-white p-5 border-line bg-surface">
                 <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <h3 className="text-lg font-semibold">完整文档 JSON（高级）</h3>
-                    <p className="mt-1 text-sm text-slate-500">
+                    <p className="mt-1 text-sm text-ink-muted">
                       可在此导入或编辑完整内容包文档，包括物品、lore、互动、信念与结局。应用会同步基础表单，但不会立即写入数据库；表单修改后可从表单同步 JSON。
                     </p>
                   </div>
-                  <span className="text-xs text-slate-500">文本 {fullDocumentJsonBytes.toLocaleString()} 字节 / 文档上限 1 MiB</span>
+                  <span className="text-xs text-ink-muted">文本 {fullDocumentJsonBytes.toLocaleString()} 字节 / 文档上限 1 MiB</span>
                 </div>
                 <label className="block text-sm font-medium" htmlFor="mvp-full-document-json">完整文档 JSON
                   <textarea
@@ -767,7 +767,7 @@ export function MvpDraftEditor() {
                     }}
                     rows={18}
                     spellCheck={false}
-                    className="mt-2 w-full rounded border border-slate-300 bg-slate-950 p-3 font-mono text-xs text-slate-100 dark:border-slate-600"
+                    className="mt-2 w-full rounded border border-line bg-slate-950 p-3 font-mono text-xs text-slate-100 border-line"
                   />
                 </label>
                 {fullDocumentJsonBytes > MAX_FULL_DOCUMENT_BYTES && (
@@ -783,9 +783,9 @@ export function MvpDraftEditor() {
                 </div>
               </section>
 
-              <section className="rounded-lg border border-slate-200 bg-white p-5 dark:border-slate-700 dark:bg-slate-800">
+              <section className="rounded-lg border border-line bg-white p-5 border-line bg-surface">
                 <h3 className="mb-2 text-lg font-semibold">规则 JSON</h3>
-                <p className="mb-3 text-sm text-slate-500">仅规则区使用 JSON 编辑；保存时校验顶层为数组，具体规则由服务端诊断。</p>
+                <p className="mb-3 text-sm text-ink-muted">仅规则区使用 JSON 编辑；保存时校验顶层为数组，具体规则由服务端诊断。</p>
                 <label className="sr-only" htmlFor="mvp-rules-json">规则 JSON</label>
                 <textarea
                   id="mvp-rules-json"
@@ -794,7 +794,7 @@ export function MvpDraftEditor() {
                   onChange={(event) => {setRulesJson(event.target.value); markDirty();}}
                   rows={12}
                   spellCheck={false}
-                  className="w-full rounded border border-slate-300 bg-slate-950 p-3 font-mono text-sm text-slate-100 dark:border-slate-600"
+                  className="w-full rounded border border-line bg-slate-950 p-3 font-mono text-sm text-slate-100 border-line"
                 />
               </section>
               </fieldset>
@@ -818,30 +818,30 @@ export function MvpDraftEditor() {
               )}
 
               {activeDraft.last_published_version_id && (
-                <section aria-label="已发布只读版本" className="space-y-3 rounded-lg border border-indigo-300 bg-indigo-50 p-5 dark:border-indigo-800 dark:bg-indigo-900/20">
+                <section aria-label="已发布只读版本" className="space-y-3 rounded-2xl border border-gold/35 bg-gold/10 p-5">
                   <h3 className="text-lg font-semibold">已发布版本（只读）</h3>
                   <p className="text-sm">版本 ID：<code>{activePublishedVersion?.id ?? activeDraft.last_published_version_id}</code></p>
                   {activePublishedVersion ? <>
                     <p className="text-sm">包：{activePublishedVersion.story_package_id} · {activePublishedVersion.version} · 状态：{activePublishedVersion.status}</p>
                     {activePublishedVersion.world_id && <p className="text-sm">世界 ID：{activePublishedVersion.world_id}</p>}
-                    {activePublishedVersion.source_hash && <p className="break-all text-xs text-slate-600">源内容哈希：{activePublishedVersion.source_hash}</p>}
+                    {activePublishedVersion.source_hash && <p className="break-all text-xs text-ink-secondary">源内容哈希：{activePublishedVersion.source_hash}</p>}
                     <details>
                       <summary className="cursor-pointer text-sm font-medium">只读版本清单</summary>
                       <pre className="mt-2 max-h-80 overflow-auto rounded bg-slate-950 p-3 text-xs text-slate-100">{JSON.stringify(activePublishedVersion.manifest_json, null, 2)}</pre>
                     </details>
-                  </> : <p className="text-sm text-slate-600">正在读取不可变版本信息…</p>}
+                  </> : <p className="text-sm text-ink-secondary">正在读取不可变版本信息…</p>}
                   <div className="flex flex-wrap items-center gap-3">
                     <Button variant="secondary" onClick={() => void handleStartTrial()} disabled={isStartingTrial || !activePublishedVersion}>
                       {isStartingTrial ? '正在创建试玩…' : '创建试玩链接'}
                     </Button>
-                    {trialSessionId && <Link className="font-medium text-indigo-700 underline dark:text-indigo-300" href={`/game/${trialSessionId}`}>进入试玩会话</Link>}
+                    {trialSessionId && <Link className="font-medium text-gold underline hover:text-gold-hover" href={`/game/${trialSessionId}`}>进入试玩会话</Link>}
                   </div>
                 </section>
               )}
             </>
           ) : (
-            <div className="rounded-lg border border-dashed border-slate-300 bg-white p-8 text-center dark:border-slate-600 dark:bg-slate-800">
-              <p className="text-slate-600 dark:text-slate-300">选择已保存草稿，或创建一个新的数据库草稿开始编辑。</p>
+            <div className="rounded-lg border border-dashed border-line bg-white p-8 text-center border-line bg-surface">
+              <p className="text-ink-secondary">选择已保存草稿，或创建一个新的数据库草稿开始编辑。</p>
             </div>
           )}
         </div>

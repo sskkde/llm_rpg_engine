@@ -33,8 +33,8 @@ export function DebugSessionSelector({
   };
 
   return (
-    <Card className="p-6 mb-6">
-      <h2 className="text-xl font-semibold mb-4">{t('sessionInspector')}</h2>
+    <Card variant="elevated" className="p-6 mb-6">
+      <h2 className="font-display text-xl font-semibold text-ink mb-4">{t('sessionInspector')}</h2>
       <div className="flex flex-col gap-3 sm:flex-row">
         <Input
           value={sessionId}

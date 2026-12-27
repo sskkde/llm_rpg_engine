@@ -44,25 +44,25 @@ function DiffEntryRow({ entry }: { entry: StateDiffEntryResponse }) {
         return {
           badge: 'success' as const,
           border: 'border-l-green-500',
-          bg: 'bg-green-50 dark:bg-green-900/20',
+          bg: 'bg-jade/10',
         };
       case 'remove':
         return {
           badge: 'error' as const,
           border: 'border-l-red-500',
-          bg: 'bg-red-50 dark:bg-red-900/20',
+          bg: 'bg-cinnabar/10',
         };
       case 'change':
         return {
           badge: 'warning' as const,
           border: 'border-l-amber-500',
-          bg: 'bg-amber-50 dark:bg-amber-900/20',
+          bg: 'bg-gold/10',
         };
       default:
         return {
           badge: 'neutral' as const,
           border: 'border-l-slate-500',
-          bg: 'bg-slate-50 dark:bg-slate-800',
+          bg: 'bg-subtle/60',
         };
     }
   };
@@ -81,7 +81,7 @@ function DiffEntryRow({ entry }: { entry: StateDiffEntryResponse }) {
         <Badge variant={styles.badge} size="sm">
           {operationLabels[entry.operation] || entry.operation}
         </Badge>
-        <code className="text-xs font-mono text-slate-700 dark:text-slate-300 flex-1 truncate">
+        <code className="text-xs font-mono text-ink-secondary flex-1 truncate">
           {entry.path}
         </code>
       </div>
@@ -89,18 +89,18 @@ function DiffEntryRow({ entry }: { entry: StateDiffEntryResponse }) {
       {entry.operation === 'change' && (
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <span className="text-xs text-red-600 dark:text-red-400 font-medium mb-1 block">
+            <span className="text-xs text-cinnabar font-medium mb-1 block">
               {t('oldValue')}
             </span>
-            <pre className="text-xs bg-white dark:bg-slate-900 p-2 rounded overflow-auto max-h-32 font-mono">
+            <pre className="text-xs bg-surface p-2 rounded overflow-auto max-h-32 font-mono">
               {formatValue(entry.old_value)}
             </pre>
           </div>
           <div>
-            <span className="text-xs text-green-600 dark:text-green-400 font-medium mb-1 block">
+            <span className="text-xs text-jade font-medium mb-1 block">
               {t('newValue')}
             </span>
-            <pre className="text-xs bg-white dark:bg-slate-900 p-2 rounded overflow-auto max-h-32 font-mono">
+            <pre className="text-xs bg-surface p-2 rounded overflow-auto max-h-32 font-mono">
               {formatValue(entry.new_value)}
             </pre>
           </div>
@@ -109,10 +109,10 @@ function DiffEntryRow({ entry }: { entry: StateDiffEntryResponse }) {
 
       {entry.operation === 'add' && (
         <div>
-          <span className="text-xs text-green-600 dark:text-green-400 font-medium mb-1 block">
+          <span className="text-xs text-jade font-medium mb-1 block">
             {t('newValue')}
           </span>
-          <pre className="text-xs bg-white dark:bg-slate-900 p-2 rounded overflow-auto max-h-32 font-mono">
+          <pre className="text-xs bg-surface p-2 rounded overflow-auto max-h-32 font-mono">
             {formatValue(entry.new_value)}
           </pre>
         </div>
@@ -120,10 +120,10 @@ function DiffEntryRow({ entry }: { entry: StateDiffEntryResponse }) {
 
       {entry.operation === 'remove' && (
         <div>
-          <span className="text-xs text-red-600 dark:text-red-400 font-medium mb-1 block">
+          <span className="text-xs text-cinnabar font-medium mb-1 block">
             {t('oldValue')}
           </span>
-          <pre className="text-xs bg-white dark:bg-slate-900 p-2 rounded overflow-auto max-h-32 font-mono">
+          <pre className="text-xs bg-surface p-2 rounded overflow-auto max-h-32 font-mono">
             {formatValue(entry.old_value)}
           </pre>
         </div>
@@ -183,7 +183,7 @@ export function StateDiffViewer({ stateDiff, maxEntries = 50 }: StateDiffViewerP
   if (stateDiff.entries.length === 0) {
     return (
       <Card className="p-4">
-        <p className="text-sm text-slate-500 dark:text-slate-400 text-center">
+        <p className="text-sm text-ink-muted text-center">
           {t('noStateChanges')}
         </p>
       </Card>
@@ -199,19 +199,19 @@ export function StateDiffViewer({ stateDiff, maxEntries = 50 }: StateDiffViewerP
       <div className="flex flex-wrap gap-3 text-sm">
         <div className="flex items-center gap-2">
           <Badge variant="success">{t('added')}</Badge>
-          <span className="text-slate-600 dark:text-slate-400">
+          <span className="text-ink-secondary">
             {stateDiff.added_keys.length}
           </span>
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="error">{t('removed')}</Badge>
-          <span className="text-slate-600 dark:text-slate-400">
+          <span className="text-ink-secondary">
             {stateDiff.removed_keys.length}
           </span>
         </div>
         <div className="flex items-center gap-2">
           <Badge variant="warning">{t('changed')}</Badge>
-          <span className="text-slate-600 dark:text-slate-400">
+          <span className="text-ink-secondary">
             {stateDiff.changed_keys.length}
           </span>
         </div>
@@ -235,7 +235,7 @@ export function StateDiffViewer({ stateDiff, maxEntries = 50 }: StateDiffViewerP
                   <DiffEntryRow key={`${entry.path}-${index}`} entry={entry} />
                 ))}
                 {entries.length > maxEntries && (
-                  <p className="text-xs text-slate-500 dark:text-slate-400 text-center pt-2">
+                  <p className="text-xs text-ink-muted text-center pt-2">
                     {t('showingEntries', { shown: maxEntries, total: entries.length })}
                   </p>
                 )}
@@ -246,7 +246,7 @@ export function StateDiffViewer({ stateDiff, maxEntries = 50 }: StateDiffViewerP
       </div>
 
       {hasMore && (
-        <p className="text-xs text-slate-500 dark:text-slate-400 text-center">
+        <p className="text-xs text-ink-muted text-center">
           {t('showingEntries', { shown: displayedEntries, total: totalEntries })}
         </p>
       )}

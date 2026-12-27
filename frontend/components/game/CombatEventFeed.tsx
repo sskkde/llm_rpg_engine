@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import {useTranslations} from 'next-intl';
+import { useTranslations } from 'next-intl';
 import type { CombatEvent } from '@/types/api';
 
 interface CombatEventFeedProps {
@@ -13,23 +13,23 @@ export function CombatEventFeed({ events }: CombatEventFeedProps) {
 
   if (events.length === 0) {
     return (
-      <div className="text-center py-4 text-sm text-slate-500 dark:text-slate-400">
+      <div className="text-center py-4 text-sm text-ink-muted">
         {t('noEventsYet')}
       </div>
     );
   }
 
   return (
-    <div className="space-y-2 max-h-[200px] overflow-y-auto">
+    <div className="space-y-2 max-h-[200px] overflow-y-auto pr-1">
       {events.map((event) => (
         <div
           key={event.event_id}
-          className="text-sm p-2 bg-slate-50 dark:bg-slate-800 rounded"
+          className="text-sm px-3 py-2 bg-subtle/50 border border-line rounded-lg"
         >
-          <span className="text-slate-500 dark:text-slate-400">
-            {t('round', {roundNumber: event.round})}:
+          <span className="text-gold font-mono text-xs">
+            {t('round', { roundNumber: event.round })}:
           </span>{' '}
-          <span className="text-slate-700 dark:text-slate-300">
+          <span className="text-ink-secondary">
             {event.event_type}
           </span>
         </div>

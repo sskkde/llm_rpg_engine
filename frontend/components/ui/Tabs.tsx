@@ -85,7 +85,7 @@ export function TabList({ children, className = '', ...props }: TabListProps) {
   return (
     <div
       role="tablist"
-      className={`flex border-b border-slate-200 dark:border-slate-700 overflow-x-auto whitespace-nowrap ${className}`}
+      className={`flex gap-1 border-b border-line overflow-x-auto whitespace-nowrap ${className}`}
       onKeyDown={handleKeyDown}
       {...props}
     >
@@ -123,10 +123,11 @@ export function Tab({ value, children, className = '', ...props }: TabProps) {
       data-tab-value={value}
       onClick={() => setActiveTab(value)}
       className={`
-        flex-none px-4 py-2 text-sm font-medium border-b-2 transition-colors duration-200
+        flex-none px-3.5 py-2.5 text-sm font-medium border-b-2 rounded-t-md transition-colors duration-200 cursor-pointer
+        focus:outline-none focus:ring-2 focus:ring-inset focus:ring-gold/50
         ${isActive
-          ? 'border-indigo-500 text-indigo-600 dark:text-indigo-400'
-          : 'border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-300'
+          ? 'border-gold text-gold bg-gold/8'
+          : 'border-transparent text-ink-secondary hover:text-ink hover:bg-subtle/60'
         }
         ${className}
       `}

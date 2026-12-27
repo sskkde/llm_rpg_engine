@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import {useTranslations} from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Button } from './Button';
 
 interface ModalProps {
@@ -56,7 +56,7 @@ export function Modal({
     <div className="fixed inset-0 z-50 flex items-center justify-center">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/50 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 bg-black/65 backdrop-blur-sm transition-opacity"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -65,8 +65,8 @@ export function Modal({
       <div
         className={`
           relative z-10 w-full mx-4
-          bg-white dark:bg-slate-800
-          rounded-xl shadow-xl
+          bg-surface border border-line-strong
+          rounded-2xl shadow-2xl scroll-frame
           transform transition-all
           ${sizes[size]}
         `}
@@ -75,15 +75,15 @@ export function Modal({
       >
         {/* Header */}
         {(title || showCloseButton) && (
-          <div className="flex items-start justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-700">
+          <div className="flex items-start justify-between px-6 py-4 border-b border-line">
             <div>
               {title && (
-                <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+                <h3 className="text-lg font-display font-semibold text-ink">
                   {title}
                 </h3>
               )}
               {description && (
-                <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
+                <p className="text-sm text-ink-secondary mt-1">
                   {description}
                 </p>
               )}
@@ -91,7 +91,7 @@ export function Modal({
             {showCloseButton && (
               <button
                 onClick={onClose}
-                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center text-slate-400 hover:text-slate-500 dark:hover:text-slate-300 transition-colors"
+                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 sm:p-1 flex items-center justify-center rounded-lg text-ink-muted hover:text-ink hover:bg-subtle transition-colors cursor-pointer"
                 aria-label={t('closeModal')}
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -103,7 +103,7 @@ export function Modal({
         )}
 
         {/* Content */}
-        <div className="px-6 py-4 max-h-[calc(100dvh-2rem)] overflow-y-auto">{children}</div>
+        <div className="px-6 py-5 max-h-[calc(100dvh-2rem)] overflow-y-auto">{children}</div>
       </div>
     </div>
   );

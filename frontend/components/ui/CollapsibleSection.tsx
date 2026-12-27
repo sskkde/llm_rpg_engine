@@ -38,28 +38,26 @@ export function CollapsibleSection({
   };
 
   return (
-    <div
-      className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden"
-    >
+    <div className="bg-surface rounded-xl border border-line overflow-hidden">
       <button
         type="button"
         id={sectionId}
         aria-expanded={isOpen}
         aria-controls={contentId}
         onClick={handleToggle}
-        className="w-full flex items-center justify-between gap-3 px-4 py-3 min-h-[44px] text-left hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500 dark:focus:ring-indigo-400"
+        className="w-full flex items-center justify-between gap-3 px-4 py-3 min-h-[44px] text-left hover:bg-subtle/60 transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-gold/50 cursor-pointer"
       >
         <div className="flex items-center gap-3 min-w-0 flex-1">
-          <span className="font-medium text-slate-900 dark:text-slate-100">
+          <span className="font-medium text-ink">
             {title}
           </span>
           {summary && (
-            <span className="text-sm text-slate-500 dark:text-slate-400 truncate">
+            <span className="text-sm text-ink-secondary truncate">
               {summary}
             </span>
           )}
         </div>
-        <span className="flex-shrink-0 text-slate-400 dark:text-slate-500" aria-hidden="true">
+        <span className="flex-shrink-0 text-ink-muted" aria-hidden="true">
           {isOpen ? (
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 15l7-7 7 7" />

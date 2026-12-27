@@ -84,7 +84,7 @@ export function ProviderHealthViewer() {
   return (
     <div className="space-y-4">
       <Card className="p-4">
-        <h3 className="text-lg font-semibold mb-4 text-slate-800 dark:text-slate-200">
+        <h3 className="text-lg font-semibold mb-4 text-ink">
           {t('providers')} ({providers.length})
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -93,7 +93,7 @@ export function ProviderHealthViewer() {
             return (
               <div
                 key={provider.provider_name}
-                className="p-4 border border-slate-200 dark:border-slate-700 rounded-lg"
+                className="p-4 border border-line rounded-lg"
               >
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
@@ -104,7 +104,7 @@ export function ProviderHealthViewer() {
                           : 'bg-red-500'
                       }`}
                     />
-                    <h4 className="font-medium text-slate-800 dark:text-slate-200">
+                    <h4 className="font-medium text-ink">
                       {provider.provider_name}
                     </h4>
                   </div>
@@ -114,12 +114,12 @@ export function ProviderHealthViewer() {
                     </span>
                   )}
                 </div>
-                <div className="space-y-2 text-xs text-slate-600 dark:text-slate-400">
+                <div className="space-y-2 text-xs text-ink-secondary">
                   <div className="flex flex-wrap gap-1">
                     {provider.supported_asset_types.map((type) => (
                       <span
                         key={type}
-                        className="px-2 py-0.5 bg-slate-100 dark:bg-slate-800 rounded"
+                        className="px-2 py-0.5 bg-subtle rounded"
                       >
                         {type}
                       </span>
@@ -133,11 +133,11 @@ export function ProviderHealthViewer() {
                     <span>{provider.supports_cost_estimate ? 'Cost Est.' : 'No Cost Est.'}</span>
                   </div>
                 </div>
-                <div className="mt-3 pt-3 border-t border-slate-200 dark:border-slate-700">
+                <div className="mt-3 pt-3 border-t border-line">
                   <button
                     onClick={() => handleHealthCheck(provider.provider_name)}
                     disabled={checkingProvider === provider.provider_name}
-                    className="w-full px-3 py-1.5 text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50"
+                    className="w-full px-3 py-1.5 text-xs bg-subtle text-ink-secondary rounded hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-50"
                   >
                     {checkingProvider === provider.provider_name ? t('checking') : t('checkHealth')}
                   </button>
@@ -151,12 +151,12 @@ export function ProviderHealthViewer() {
                               : 'bg-red-500'
                           }`}
                         />
-                        <span className="text-slate-600 dark:text-slate-400">
+                        <span className="text-ink-secondary">
                           {health.enabled && health.configured ? t('healthy') : t('unhealthy')}
                         </span>
                       </div>
                       {health.last_error && (
-                        <p className="text-red-600 dark:text-red-400 truncate">{health.last_error}</p>
+                        <p className="text-cinnabar truncate">{health.last_error}</p>
                       )}
                     </div>
                   )}

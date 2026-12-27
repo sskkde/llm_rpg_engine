@@ -16,21 +16,21 @@ interface RelationshipPanelProps {
 type SortMode = 'trust' | 'respect' | 'fear';
 
 function getScoreColor(score: number): string {
-  if (score >= 70) return 'bg-emerald-500';
-  if (score >= 40) return 'bg-amber-500';
-  return 'bg-rose-500';
+  if (score >= 70) return 'bg-jade';
+  if (score >= 40) return 'bg-gold';
+  return 'bg-cinnabar';
 }
 
 function getScoreTextColor(score: number): string {
-  if (score >= 70) return 'text-emerald-600 dark:text-emerald-400';
-  if (score >= 40) return 'text-amber-600 dark:text-amber-400';
-  return 'text-rose-600 dark:text-rose-400';
+  if (score >= 70) return 'text-jade';
+  if (score >= 40) return 'text-gold';
+  return 'text-cinnabar';
 }
 
 function getScoreBgLight(score: number): string {
-  if (score >= 70) return 'bg-emerald-50 dark:bg-emerald-900/20';
-  if (score >= 40) return 'bg-amber-50 dark:bg-amber-900/20';
-  return 'bg-rose-50 dark:bg-rose-900/20';
+  if (score >= 70) return 'bg-jade/8 border-jade/20';
+  if (score >= 40) return 'bg-gold/8 border-gold/20';
+  return 'bg-cinnabar/8 border-cinnabar/20';
 }
 
 export function RelationshipPanel({ sessionId }: RelationshipPanelProps) {
@@ -99,8 +99,8 @@ export function RelationshipPanel({ sessionId }: RelationshipPanelProps) {
 
   if (isLoading) {
     return (
-      <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-4">
-        <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-3">
+      <div className="bg-surface rounded-2xl border border-line p-4">
+        <h3 className="text-xs font-medium uppercase tracking-wider text-ink-muted mb-3">
           {t('relationships')}
         </h3>
         <Loading size="sm" text={t('loading')} />
@@ -110,14 +110,14 @@ export function RelationshipPanel({ sessionId }: RelationshipPanelProps) {
 
   if (error) {
     return (
-      <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-4">
-        <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-2">
+      <div className="bg-surface rounded-2xl border border-cinnabar/30 p-4">
+        <h3 className="text-xs font-medium uppercase tracking-wider text-ink-muted mb-2">
           {t('relationships')}
         </h3>
-        <p className="text-sm text-rose-600 dark:text-rose-400">{error}</p>
+        <p className="text-sm text-cinnabar">{error}</p>
         <button
           onClick={fetchData}
-          className="mt-2 text-xs text-indigo-600 dark:text-indigo-400 hover:underline"
+          className="mt-2 text-xs text-gold hover:underline cursor-pointer"
         >
           {t('retry')}
         </button>
@@ -126,41 +126,41 @@ export function RelationshipPanel({ sessionId }: RelationshipPanelProps) {
   }
 
   return (
-    <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-4">
-      <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-3">
+    <div className="bg-surface rounded-2xl border border-line p-4">
+      <h3 className="text-xs font-medium uppercase tracking-wider text-ink-muted mb-3">
         {t('relationships')}
       </h3>
 
       {relationships.length === 0 ? (
-        <p className="text-slate-400 dark:text-slate-500 text-sm italic">
+        <p className="text-ink-muted text-sm italic">
           {t('noRelationships')}
         </p>
       ) : (
         <>
           {summary && (
-            <div className="mb-4 p-3 bg-slate-50 dark:bg-slate-700/50 rounded-lg space-y-1">
+            <div className="mb-3.5 p-3 bg-subtle/50 border border-line rounded-xl space-y-1.5">
               <div className="flex justify-between text-xs">
-                <span className="text-slate-500 dark:text-slate-400">{t('totalNpcs')}</span>
-                <span className="font-medium text-slate-700 dark:text-slate-300">{summary.total_npcs}</span>
+                <span className="text-ink-secondary">{t('totalNpcs')}</span>
+                <span className="font-mono font-medium text-ink">{summary.total_npcs}</span>
               </div>
               <div className="flex justify-between text-xs">
-                <span className="text-slate-500 dark:text-slate-400">{t('avgTrust')}</span>
-                <span className={`font-medium ${getScoreTextColor(summary.average_trust)}`}>
+                <span className="text-ink-secondary">{t('avgTrust')}</span>
+                <span className={`font-mono font-medium ${getScoreTextColor(summary.average_trust)}`}>
                   {summary.average_trust.toFixed(1)}
                 </span>
               </div>
               {summary.highest_trust && (
-                <div className="flex justify-between text-xs">
-                  <span className="text-slate-500 dark:text-slate-400">{t('highestTrust')}</span>
-                  <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                <div className="flex justify-between text-xs gap-2">
+                  <span className="text-ink-secondary">{t('highestTrust')}</span>
+                  <span className="font-medium text-jade truncate">
                     {summary.highest_trust.npc_name} ({summary.highest_trust.trust_score})
                   </span>
                 </div>
               )}
               {summary.lowest_trust && (
-                <div className="flex justify-between text-xs">
-                  <span className="text-slate-500 dark:text-slate-400">{t('lowestTrust')}</span>
-                  <span className="font-medium text-rose-600 dark:text-rose-400">
+                <div className="flex justify-between text-xs gap-2">
+                  <span className="text-ink-secondary">{t('lowestTrust')}</span>
+                  <span className="font-medium text-cinnabar truncate">
                     {summary.lowest_trust.npc_name} ({summary.lowest_trust.trust_score})
                   </span>
                 </div>
@@ -168,15 +168,15 @@ export function RelationshipPanel({ sessionId }: RelationshipPanelProps) {
             </div>
           )}
 
-          <div className="flex gap-1 mb-3">
+          <div className="flex flex-wrap gap-1.5 mb-3">
             {(['trust', 'respect', 'fear'] as SortMode[]).map((mode) => (
               <button
                 key={mode}
                 onClick={() => setSortMode(mode)}
-                className={`px-2 py-1 text-xs rounded transition-colors ${
+                className={`px-2.5 py-1 text-xs rounded-full border transition-colors cursor-pointer ${
                   sortMode === mode
-                    ? 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300'
-                    : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-600'
+                    ? 'bg-gold/15 border-gold/35 text-gold font-medium'
+                    : 'bg-subtle/60 border-line text-ink-secondary hover:text-ink hover:bg-hover'
                 }`}
               >
                 {t(`sortBy${mode.charAt(0).toUpperCase() + mode.slice(1)}`)}
@@ -184,22 +184,22 @@ export function RelationshipPanel({ sessionId }: RelationshipPanelProps) {
             ))}
           </div>
 
-          <div className="space-y-2">
+          <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
             {relationships.map((rel) => (
               <div key={rel.npc_id}>
                 <button
                   onClick={() => toggleExpand(rel.npc_id)}
-                  className={`w-full text-left p-2 rounded-lg transition-colors hover:bg-slate-50 dark:hover:bg-slate-700/50 ${getScoreBgLight(rel.trust_score)}`}
+                  className={`w-full text-left p-2.5 rounded-xl border transition-colors hover:border-gold/35 cursor-pointer ${getScoreBgLight(rel.trust_score)}`}
                 >
-                  <div className="flex justify-between items-center mb-1">
-                    <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                  <div className="flex justify-between items-center mb-1.5">
+                    <span className="text-sm font-medium text-ink">
                       {rel.npc_name}
                     </span>
-                    <span className={`text-xs font-medium ${getScoreTextColor(rel.trust_score)}`}>
+                    <span className={`text-xs font-mono font-medium ${getScoreTextColor(rel.trust_score)}`}>
                       {rel.trust_score}
                     </span>
                   </div>
-                  <div className="w-full bg-slate-200 dark:bg-slate-600 rounded-full h-1.5">
+                  <div className="w-full bg-subtle rounded-full h-1.5 overflow-hidden">
                     <div
                       className={`h-1.5 rounded-full transition-all ${getScoreColor(rel.trust_score)}`}
                       style={{ width: `${Math.min(100, Math.max(0, rel.trust_score))}%` }}
@@ -208,53 +208,53 @@ export function RelationshipPanel({ sessionId }: RelationshipPanelProps) {
                 </button>
 
                 {expandedNpcId === rel.npc_id && (
-                  <div className="mt-1 p-2 bg-slate-50 dark:bg-slate-700/30 rounded-lg text-xs space-y-2">
+                  <div className="mt-1.5 p-3 bg-subtle/50 border border-line rounded-xl text-xs space-y-2">
                     <div className="flex justify-between items-center">
-                      <span className="text-slate-500 dark:text-slate-400">{t('trustScore')}</span>
+                      <span className="text-ink-secondary">{t('trustScore')}</span>
                       <div className="flex items-center gap-2">
-                        <div className="w-16 bg-slate-200 dark:bg-slate-600 rounded-full h-1.5">
+                        <div className="w-16 bg-surface rounded-full h-1.5 overflow-hidden border border-line">
                           <div
                             className={`h-1.5 rounded-full ${getScoreColor(rel.trust_score)}`}
                             style={{ width: `${Math.min(100, Math.max(0, rel.trust_score))}%` }}
                           />
                         </div>
-                        <span className={`font-medium ${getScoreTextColor(rel.trust_score)}`}>
+                        <span className={`font-mono font-medium w-7 text-right ${getScoreTextColor(rel.trust_score)}`}>
                           {rel.trust_score}
                         </span>
                       </div>
                     </div>
                     <div className="flex justify-between items-center">
-                      <span className="text-slate-500 dark:text-slate-400">{t('respectScore')}</span>
+                      <span className="text-ink-secondary">{t('respectScore')}</span>
                       <div className="flex items-center gap-2">
-                        <div className="w-16 bg-slate-200 dark:bg-slate-600 rounded-full h-1.5">
+                        <div className="w-16 bg-surface rounded-full h-1.5 overflow-hidden border border-line">
                           <div
                             className={`h-1.5 rounded-full ${getScoreColor(rel.respect_score)}`}
                             style={{ width: `${Math.min(100, Math.max(0, rel.respect_score))}%` }}
                           />
                         </div>
-                        <span className={`font-medium ${getScoreTextColor(rel.respect_score)}`}>
+                        <span className={`font-mono font-medium w-7 text-right ${getScoreTextColor(rel.respect_score)}`}>
                           {rel.respect_score}
                         </span>
                       </div>
                     </div>
                     <div className="flex justify-between items-center">
-                      <span className="text-slate-500 dark:text-slate-400">{t('fearScore')}</span>
+                      <span className="text-ink-secondary">{t('fearScore')}</span>
                       <div className="flex items-center gap-2">
-                        <div className="w-16 bg-slate-200 dark:bg-slate-600 rounded-full h-1.5">
+                        <div className="w-16 bg-surface rounded-full h-1.5 overflow-hidden border border-line">
                           <div
                             className={`h-1.5 rounded-full ${getScoreColor(rel.fear_score)}`}
                             style={{ width: `${Math.min(100, Math.max(0, rel.fear_score))}%` }}
                           />
                         </div>
-                        <span className={`font-medium ${getScoreTextColor(rel.fear_score)}`}>
+                        <span className={`font-mono font-medium w-7 text-right ${getScoreTextColor(rel.fear_score)}`}>
                           {rel.fear_score}
                         </span>
                       </div>
                     </div>
                     {rel.last_interaction_turn !== undefined && (
-                      <div className="flex justify-between pt-1 border-t border-slate-200 dark:border-slate-600">
-                        <span className="text-slate-500 dark:text-slate-400">{t('lastInteraction')}</span>
-                        <span className="text-slate-600 dark:text-slate-400">
+                      <div className="flex justify-between pt-1.5 border-t border-line">
+                        <span className="text-ink-muted">{t('lastInteraction')}</span>
+                        <span className="text-ink-secondary">
                           {t('turn', { turnIndex: rel.last_interaction_turn })}
                         </span>
                       </div>

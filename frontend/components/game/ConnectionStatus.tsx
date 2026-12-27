@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import {useTranslations} from 'next-intl';
+import { useTranslations } from 'next-intl';
 
 interface ConnectionStatusProps {
   isStreaming: boolean;
@@ -12,15 +12,17 @@ export function ConnectionStatus({ isStreaming, usedFallback }: ConnectionStatus
   const t = useTranslations('Game');
 
   return (
-    <div className="flex items-center gap-2 text-xs">
-      <div className={`w-2 h-2 rounded-full ${
-        isStreaming
-          ? 'bg-green-500 animate-pulse'
-          : usedFallback
-            ? 'bg-yellow-500'
-            : 'bg-slate-400'
-      }`} />
-      <span className="text-slate-500 dark:text-slate-400">
+    <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full border border-line bg-surface/90 text-xs">
+      <div
+        className={`w-2 h-2 rounded-full ${
+          isStreaming
+            ? 'bg-jade animate-pulse'
+            : usedFallback
+              ? 'bg-gold'
+              : 'bg-ink-muted'
+        }`}
+      />
+      <span className="text-ink-secondary whitespace-nowrap">
         {isStreaming
           ? t('streaming')
           : usedFallback

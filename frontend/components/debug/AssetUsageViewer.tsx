@@ -86,7 +86,7 @@ export function AssetUsageViewer({ sessionId }: AssetUsageViewerProps) {
     <div className="space-y-4">
       <Card className="p-4">
         <div className="flex items-center gap-4 mb-4">
-          <h3 className="text-lg font-semibold text-slate-800 dark:text-slate-200">
+          <h3 className="text-lg font-semibold text-ink">
             {t('usageLogs')} ({total})
           </h3>
           <input
@@ -94,46 +94,46 @@ export function AssetUsageViewer({ sessionId }: AssetUsageViewerProps) {
             value={filterSessionId}
             onChange={(e) => setFilterSessionId(e.target.value)}
             placeholder={t('filterBySession')}
-            className="flex-1 px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-600 rounded-lg dark:bg-slate-800 dark:text-slate-200"
+            className="flex-1 px-3 py-1.5 text-sm border border-line rounded-lg bg-surface text-ink"
           />
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-700">
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('usageId')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('sessionId')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('provider')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('assetType')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('operation')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('estimatedCost')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('actualCost')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('status')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('created')}</th>
+              <tr className="border-b border-line">
+                <th className="text-left p-2 text-ink-muted">{t('usageId')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('sessionId')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('provider')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('assetType')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('operation')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('estimatedCost')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('actualCost')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('status')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('created')}</th>
               </tr>
             </thead>
             <tbody>
               {usage.map((item) => (
-                <tr key={item.usage_id} className="border-b border-slate-100 dark:border-slate-800">
+                <tr key={item.usage_id} className="border-b border-line/60">
                   <td className="p-2 font-mono text-xs">{item.usage_id.slice(0, 8)}...</td>
                   <td className="p-2 font-mono text-xs">{item.session_id ? `${item.session_id.slice(0, 8)}...` : '-'}</td>
-                  <td className="p-2 text-xs text-slate-600 dark:text-slate-400">{item.provider_name}</td>
-                  <td className="p-2 text-xs text-slate-600 dark:text-slate-400">{item.asset_type || '-'}</td>
-                  <td className="p-2 text-xs text-slate-600 dark:text-slate-400">{item.operation}</td>
-                  <td className="p-2 text-xs text-slate-600 dark:text-slate-400">{formatCost(item.estimated_cost_usd)}</td>
-                  <td className="p-2 text-xs text-slate-600 dark:text-slate-400">{formatCost(item.actual_cost_usd)}</td>
+                  <td className="p-2 text-xs text-ink-secondary">{item.provider_name}</td>
+                  <td className="p-2 text-xs text-ink-secondary">{item.asset_type || '-'}</td>
+                  <td className="p-2 text-xs text-ink-secondary">{item.operation}</td>
+                  <td className="p-2 text-xs text-ink-secondary">{formatCost(item.estimated_cost_usd)}</td>
+                  <td className="p-2 text-xs text-ink-secondary">{formatCost(item.actual_cost_usd)}</td>
                   <td className="p-2">
                     <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${
                       item.status === 'success'
                         ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
                         : item.status === 'failed'
                         ? 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300'
-                        : 'bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                        : 'bg-slate-100 text-ink-secondary bg-subtle text-ink-secondary'
                     }`}>
                       {item.status || '-'}
                     </span>
                   </td>
-                  <td className="p-2 text-xs text-slate-500">
+                  <td className="p-2 text-xs text-ink-muted">
                     {new Date(item.created_at).toLocaleString()}
                   </td>
                 </tr>
@@ -142,16 +142,16 @@ export function AssetUsageViewer({ sessionId }: AssetUsageViewerProps) {
           </table>
         </div>
         {summary && (
-          <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-700">
+          <div className="mt-4 pt-4 border-t border-line">
             <div className="flex items-center gap-6 text-sm">
-              <span className="text-slate-600 dark:text-slate-400">
-                {t('totalEstimated')}: <strong className="text-slate-800 dark:text-slate-200">{formatCost(summary.total_estimated)}</strong>
+              <span className="text-ink-secondary">
+                {t('totalEstimated')}: <strong className="text-ink">{formatCost(summary.total_estimated)}</strong>
               </span>
-              <span className="text-slate-600 dark:text-slate-400">
-                {t('totalActual')}: <strong className="text-slate-800 dark:text-slate-200">{formatCost(summary.total_actual)}</strong>
+              <span className="text-ink-secondary">
+                {t('totalActual')}: <strong className="text-ink">{formatCost(summary.total_actual)}</strong>
               </span>
-              <span className="text-slate-600 dark:text-slate-400">
-                {t('totalCount')}: <strong className="text-slate-800 dark:text-slate-200">{summary.count}</strong>
+              <span className="text-ink-secondary">
+                {t('totalCount')}: <strong className="text-ink">{summary.count}</strong>
               </span>
             </div>
           </div>

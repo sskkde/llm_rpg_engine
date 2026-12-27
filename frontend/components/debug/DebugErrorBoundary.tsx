@@ -44,7 +44,7 @@ class DebugErrorBoundaryInner extends Component<
 
     if (hasError) {
       return (
-        <Card className="p-6 bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800">
+        <Card className="p-6 bg-cinnabar/10 border-cinnabar/30">
           <div className="flex items-start gap-3">
             <svg
               className="w-6 h-6 text-red-500 flex-shrink-0 mt-0.5"

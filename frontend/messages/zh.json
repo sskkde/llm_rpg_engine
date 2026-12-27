@@ -21,7 +21,6 @@
     "confirm": "确认",
     "save": "保存",
     "delete": "删除",
-    "cancel": "取消",
     "edit": "编辑",
     "create": "创建",
     "back": "返回",
@@ -140,7 +139,7 @@
       "useItem": "使用物品",
       "flee": "逃跑"
     },
-    "loading": "正在加载游戏...",
+    "loading": "加载中...",
     "error": "游戏加载失败",
     "adventure": "冒险",
     "gameSessions": "游戏会话",
@@ -211,7 +210,7 @@
     "continueForward": "继续前进",
     "preparingAdventure": "正在准备您的冒险...",
     "redirectingToSaves": "正在重定向到存档页面...",
-"locationMap": "地点地图",
+    "locationMap": "地点地图",
     "noLocationsDiscovered": "尚未发现任何地点",
     "locationsLoadError": "加载地点失败",
     "locationsCount": "{count} 个地点",
@@ -225,7 +224,6 @@
     "statusBlocked": "不可进入",
     "showGraph": "连接图",
     "hideGraph": "隐藏连接图",
-    "loading": "加载中...",
     "relationships": "人际关系",
     "noRelationships": "尚未结识任何人物",
     "totalNpcs": "已结识人物",
@@ -274,7 +272,17 @@
     "settingsFontLarge": "大号",
     "settingsSession": "会话",
     "settingsSessionId": "会话ID",
-    "settingsReturnToSaves": "返回存档列表"
+    "settingsReturnToSaves": "返回存档列表",
+    "presentCharacters": "在场人物",
+    "codexTitle": "行旅卷宗",
+    "tabLog": "日志",
+    "tabMap": "地图",
+    "tabQuests": "任务",
+    "tabInventory": "行囊",
+    "tabRelationships": "人物",
+    "viewingHistoryBanner": "正在回看历史回合",
+    "returnToLatest": "回到最新",
+    "backToSavesShort": "存档"
   },
   "Combat": {
     "title": "战斗",
@@ -301,7 +309,7 @@
     "noEventsYet": "暂无战斗事件"
   },
   "Admin": {
-    "title": "管理面板",
+    "title": "标题",
     "dashboard": "管理仪表板",
     "worlds": "世界",
     "chapters": "章节",
@@ -326,7 +334,6 @@
     "edit": "编辑",
     "create": "创建",
     "name": "名称",
-    "title": "标题",
     "sequence": "序列",
     "personality": "性格",
     "rarity": "稀有度",
@@ -417,7 +424,9 @@
     "path": "路径",
     "code": "代码",
     "confirmImport": "确认导入",
-    "confirmImportMessage": "确定要从 '{path}' 导入内容吗？这将把派系和剧情节点添加到数据库中。"
+    "confirmImportMessage": "确定要从 '{path}' 导入内容吗？这将把派系和剧情节点添加到数据库中。",
+    "contentDraftStudio": "内容草稿工坊",
+    "contentDraftStudioDesc": "创建、校验并发布可玩的故事版本包"
   },
   "Debug": {
     "title": "调试面板",
@@ -524,7 +533,7 @@
     "attempts": "尝试次数",
     "retry": "重试",
     "cancel": "取消",
-    "provider": "提供商",
+    "provider": "提供者",
     "error": "错误",
     "created": "创建时间",
     "timestamp": "时间戳",
@@ -562,7 +571,6 @@
     "noGoals": "无目标",
     "noForbiddenKnowledge": "无禁忌知识",
     "noRelationships": "无关系",
-    "adminRequired": "需要管理员权限",
     "added": "新增",
     "removed": "移除",
     "changed": "变更",
@@ -591,7 +599,6 @@
     "modelCallId": "模型调用ID",
     "validated": "已验证",
     "model": "模型",
-    "provider": "提供者",
     "turnDebugTitle": "回合 {turnNo} 调试数据",
     "refreshing": "刷新中...",
     "refresh": "刷新",
@@ -606,7 +613,6 @@
     "noLLMStages": "无LLM阶段数据",
     "fallbackReasons": "回退原因",
     "reasons": "原因",
-    "modelCalls": "模型调用",
     "calls": "调用",
     "noModelCalls": "无模型调用数据",
     "stateDeltas": "状态变更",
@@ -654,7 +660,6 @@
     "loadValidationAudit": "加载验证审计数据",
     "validationNotFound": "验证未找到",
     "validationAuditTitle": "验证审计",
-    "validationId": "验证ID",
     "validationTarget": "验证目标",
     "targetId": "目标ID",
     "overallStatus": "整体状态",
@@ -769,7 +774,13 @@
     "readyToBegin": "准备好开始您的冒险了吗？",
     "joinPlayers": "加入数千名探索无限故事的玩家。创建您的角色，踏入一个对您每个选择做出反应的世界。",
     "createFreeAccount": "创建免费账号",
-    "alreadyHaveAccount": "已有账号？"
+    "alreadyHaveAccount": "已有账号？",
+    "brandSeal": "玄墨",
+    "previewChapter": "卷一 · 山门初入",
+    "previewNarration": "雾锁青岚，古阶微湿。远处钟声轻荡，守门弟子抬眸打量着你腰间微亮的旧玉佩……",
+    "previewAction1": "查验石碑铭文",
+    "previewAction2": "向守门弟子问询",
+    "previewHint": "每一步抉择皆留痕于世"
   },
   "LanguageSwitcher": {
     "label": "语言",
@@ -797,5 +808,12 @@
     "bgmMuted": "已静音",
     "play": "播放",
     "pause": "暂停"
+  },
+  "Theme": {
+    "switchToLight": "切换宣纸浅色",
+    "switchToDark": "切换玄墨深色",
+    "darkLabel": "玄墨深色",
+    "lightLabel": "宣纸浅色",
+    "label": "界面主题"
   }
 }

@@ -15,9 +15,9 @@ export function Card({
   ...props
 }: CardProps) {
   const variants = {
-    default: 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700',
-    outlined: 'bg-transparent border-2 border-slate-200 dark:border-slate-700',
-    elevated: 'bg-white dark:bg-slate-800 shadow-lg shadow-slate-200/50 dark:shadow-black/50',
+    default: 'bg-surface border border-line shadow-[var(--shadow-card)]',
+    outlined: 'bg-transparent border border-line-strong',
+    elevated: 'bg-scroll border border-line-strong scroll-frame',
   };
 
   const paddings = {
@@ -29,7 +29,7 @@ export function Card({
 
   return (
     <div
-      className={`rounded-xl ${variants[variant]} ${paddings[padding]} ${className}`}
+      className={`rounded-2xl ${variants[variant]} ${paddings[padding]} ${className}`}
       {...props}
     >
       {children}
@@ -48,10 +48,10 @@ export function CardHeader({ title, subtitle, action, className = '', children, 
     <div className={`flex items-start justify-between mb-4 ${className}`} {...props}>
       <div className="flex-1">
         {title && (
-          <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{title}</h3>
+          <h3 className="text-lg font-display font-semibold text-ink">{title}</h3>
         )}
         {subtitle && (
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">{subtitle}</p>
+          <p className="text-sm text-ink-secondary mt-1">{subtitle}</p>
         )}
         {children}
       </div>
@@ -62,7 +62,7 @@ export function CardHeader({ title, subtitle, action, className = '', children, 
 
 export function CardContent({ children, className = '', ...props }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={`text-slate-700 dark:text-slate-300 ${className}`} {...props}>
+    <div className={`text-ink-secondary ${className}`} {...props}>
       {children}
     </div>
   );
@@ -82,7 +82,7 @@ export function CardFooter({ children, align = 'right', className = '', ...props
   };
 
   return (
-    <div className={`flex items-center gap-3 mt-4 pt-4 border-t border-slate-200 dark:border-slate-700 ${alignments[align]} ${className}`} {...props}>
+    <div className={`flex items-center gap-3 mt-4 pt-4 border-t border-line ${alignments[align]} ${className}`} {...props}>
       {children}
     </div>
   );

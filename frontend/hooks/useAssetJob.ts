@@ -31,12 +31,15 @@ export function useAssetJob({ jobId, pollInterval = POLL_INTERVAL_MS, maxPolls =
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isPolling, setIsPolling] = useState(false);
-  const [pollingStopped, setPollingStopped] = useState(false);
+  const [stoppedJobId, setStoppedJobId] = useState<string | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const pollCountRef = useRef(0);
   const onCompletedRef = useRef(onCompleted);
   const onFailedRef = useRef(onFailed);
   const effectiveMaxPolls = Math.max(1, maxPolls);
+  // Derive stopped state from the job id so changing jobs clears it without
+  // synchronously setting state inside an effect.
+  const pollingStopped = jobId !== null && stoppedJobId === jobId;
   
   // Update refs when callbacks change — must be inside useEffect per React 19 strict mode
   useEffect(() => {
@@ -48,7 +51,7 @@ export function useAssetJob({ jobId, pollInterval = POLL_INTERVAL_MS, maxPolls =
     if (!jobId) return;
     if (pollCountRef.current >= effectiveMaxPolls) {
       setIsPolling(false);
-      setPollingStopped(true);
+      setStoppedJobId(jobId);
       return;
     }
     pollCountRef.current += 1;
@@ -59,7 +62,7 @@ export function useAssetJob({ jobId, pollInterval = POLL_INTERVAL_MS, maxPolls =
 
       if (result.status === 'completed' || result.status === 'failed' || result.status === 'cancelled') {
         setIsPolling(false);
-        setPollingStopped(false);
+        setStoppedJobId(null);
         if (result.status === 'completed' && onCompletedRef.current) {
           onCompletedRef.current(result);
         }
@@ -68,14 +71,14 @@ export function useAssetJob({ jobId, pollInterval = POLL_INTERVAL_MS, maxPolls =
         }
       } else if (pollCountRef.current >= effectiveMaxPolls) {
         setIsPolling(false);
-        setPollingStopped(true);
+        setStoppedJobId(jobId);
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to fetch job status';
       setError(message);
       if (pollCountRef.current >= effectiveMaxPolls) {
         setIsPolling(false);
-        setPollingStopped(true);
+        setStoppedJobId(jobId);
       }
     }
   }, [jobId, effectiveMaxPolls]);
@@ -106,15 +109,16 @@ export function useAssetJob({ jobId, pollInterval = POLL_INTERVAL_MS, maxPolls =
   useEffect(() => {
     if (jobId) {
       pollCountRef.current = 0;
-      setPollingStopped(false);
-      const timer = setTimeout(() => setIsPolling(true), 0);
+      const timer = setTimeout(() => {
+        setIsPolling(true);
+        setStoppedJobId(null);
+      }, 0);
       return () => {
         clearTimeout(timer);
         setIsPolling(false);
       };
     }
     pollCountRef.current = 0;
-    setPollingStopped(false);
     return () => setIsPolling(false);
   }, [jobId]);
 
@@ -126,7 +130,7 @@ export function useAssetJob({ jobId, pollInterval = POLL_INTERVAL_MS, maxPolls =
       const result = await retryAssetJob(jobId);
       setJob(result);
       pollCountRef.current = 0;
-      setPollingStopped(false);
+      setStoppedJobId(null);
       setIsPolling(true);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to retry job';
@@ -143,7 +147,7 @@ export function useAssetJob({ jobId, pollInterval = POLL_INTERVAL_MS, maxPolls =
     try {
       const result = await cancelAssetJob(jobId);
       setJob(result);
-      setPollingStopped(false);
+      setStoppedJobId(null);
       setIsPolling(false);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Failed to cancel job';

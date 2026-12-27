@@ -78,22 +78,6 @@ function renderPage() {
   );
 }
 
-function mockMatchMedia(matches: boolean) {
-  Object.defineProperty(window, 'matchMedia', {
-    writable: true,
-    value: jest.fn().mockImplementation((query: string) => ({
-      matches,
-      media: query,
-      onchange: null,
-      addListener: jest.fn(),
-      removeListener: jest.fn(),
-      addEventListener: jest.fn(),
-      removeEventListener: jest.fn(),
-      dispatchEvent: jest.fn(),
-    })),
-  });
-}
-
 function resetApiMocks() {
   mockGetSessionSnapshot.mockResolvedValue({
     session_id: 'test-session',
@@ -151,14 +135,42 @@ function expectPanelRequestsOnce() {
   expect(mockGetPlayerRelationshipsSummary).toHaveBeenCalledTimes(1);
 }
 
-describe('GameSessionPage - single responsive panel subtree', () => {
+describe('GameSessionPage - single responsive Tabs codex', () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockMatchMedia(false);
     resetApiMocks();
   });
 
-  it('mounts only the mobile panel tree and requests each panel resource once', async () => {
+  it('renders a single panel tree with Tabs and mounts only the active log panel', async () => {
+    renderWithIntl(<GameSessionContent sessionId="test-session" />, { locale: 'zh' });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('narration-panel')).toBeInTheDocument();
+    });
+
+    // Only one Codex tab tree is mounted; the old dual mobile/desktop panel
+    // trees and nested quest entry point no longer exist.
+    expect(screen.getAllByRole('tablist')).toHaveLength(1);
+    expect(screen.getAllByRole('tab')).toHaveLength(5);
+    expect(document.getElementById('mobile-inventory-section')).toBeNull();
+    expect(document.getElementById('mobile-quest-section')).toBeNull();
+    expect(screen.queryByTestId('mobile-panel-tree')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('desktop-panel-tree')).not.toBeInTheDocument();
+
+    // The default tab is the log; other panels mount on demand.
+    expect(screen.getByRole('tab', { name: '日志' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel')).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { name: '冒险日志' })).toHaveLength(1);
+
+    expect(mockGetPlayerInventory).not.toHaveBeenCalled();
+    expect(mockGetPlayerInventoryStats).not.toHaveBeenCalled();
+    expect(mockGetPlayerLocations).not.toHaveBeenCalled();
+    expect(mockGetPlayerQuests).not.toHaveBeenCalled();
+    expect(mockGetPlayerRelationships).not.toHaveBeenCalled();
+    expect(mockGetPlayerRelationshipsSummary).not.toHaveBeenCalled();
+  });
+
+  it('mounts each codex panel once on demand without duplicate requests or nested quest entries', async () => {
     mockGetPlayerQuests.mockResolvedValue([
       {
         quest_id: 'quest-1',
@@ -182,53 +194,41 @@ describe('GameSessionPage - single responsive panel subtree', () => {
     renderWithIntl(<GameSessionContent sessionId="test-session" />, { locale: 'zh' });
 
     await waitFor(() => {
-      expect(screen.getByTestId('mobile-panel-tree')).toBeInTheDocument();
+      expect(screen.getByTestId('narration-panel')).toBeInTheDocument();
     });
-    expect(screen.queryByTestId('desktop-panel-tree')).not.toBeInTheDocument();
-    expect(document.getElementById('mobile-inventory-section')).not.toBeNull();
 
+    fireEvent.click(screen.getByRole('tab', { name: '任务' }));
     await waitFor(() => {
-      expect(mockGetPlayerInventory).toHaveBeenCalled();
-      expect(mockGetPlayerQuests).toHaveBeenCalled();
-      expect(mockGetPlayerRelationships).toHaveBeenCalled();
-    });
-    // A nested QuestJournalEntryPoint used to fetch quests twice and mount a
-    // second quest panel inside the mobile section.
-    await waitFor(() => {
-      expect(screen.getAllByText('主线任务')).toHaveLength(1);
+      expect(mockGetPlayerQuests).toHaveBeenCalledTimes(1);
       expect(mockGetPlayerQuestDetail).toHaveBeenCalledTimes(1);
+      expect(screen.getAllByText('主线任务')).toHaveLength(1);
     });
-
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expectPanelRequestsOnce();
-  });
-
-  it('mounts only the desktop panel tree on the desktop breakpoint', async () => {
-    mockMatchMedia(true);
-
-    renderWithIntl(<GameSessionContent sessionId="test-session" />, { locale: 'zh' });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('desktop-panel-tree')).toBeInTheDocument();
-    });
-    expect(screen.queryByTestId('mobile-panel-tree')).not.toBeInTheDocument();
-    expect(document.getElementById('mobile-inventory-section')).toBeNull();
-    expect(screen.getAllByRole('heading', { name: '物品栏' })).toHaveLength(1);
-    expect(screen.getAllByRole('heading', { name: '地点地图' })).toHaveLength(1);
     expect(screen.getAllByRole('heading', { name: '任务日志' })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('tab', { name: '行囊' }));
+    await waitFor(() => {
+      expect(mockGetPlayerInventory).toHaveBeenCalledTimes(1);
+      expect(mockGetPlayerInventoryStats).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getAllByRole('heading', { name: '物品栏' })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('tab', { name: '地图' }));
+    await waitFor(() => {
+      expect(mockGetPlayerLocations).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getAllByRole('heading', { name: '地点地图' })).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('tab', { name: '人物' }));
+    await waitFor(() => {
+      expect(mockGetPlayerRelationships).toHaveBeenCalledTimes(1);
+      expect(mockGetPlayerRelationshipsSummary).toHaveBeenCalledTimes(1);
+    });
     expect(screen.getAllByRole('heading', { name: '人际关系' })).toHaveLength(1);
 
-    await waitFor(() => {
-      expect(mockGetPlayerInventory).toHaveBeenCalled();
-      expect(mockGetPlayerQuests).toHaveBeenCalled();
-      expect(mockGetPlayerRelationships).toHaveBeenCalled();
-    });
-
     await act(async () => {
       await Promise.resolve();
     });
+    expect(screen.getAllByRole('tabpanel')).toHaveLength(1);
     expectPanelRequestsOnce();
   });
 });

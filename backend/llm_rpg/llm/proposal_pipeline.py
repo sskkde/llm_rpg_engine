@@ -448,8 +448,15 @@ def build_scene_event_prompt_v2(
 def build_narration_prompt_v2(visible_context: Dict[str, Any]) -> List[LLMMessage]:
     """Build the production narration prompt (post-commit presentation only)."""
     system = (
-        "你是一个文字RPG游戏的叙事引擎。请根据已提交的事实生成叙事文本。\n"
+        "你是一个文字RPG游戏的叙事引擎。请严格依据已提交的玩家可见事实生成叙事文本。\n"
         "只能描述玩家可见的信息，不能泄露隐藏的秘密，也不能发明未提交的事实。\n"
+        "可见上下文中以下字段是权威裁决结果，必须如实使用：\n"
+        "- action_resolution 与 content_v1_facts.action_type/action_status：必须如实描述动作是否完成、被拒绝或被中断及其原因，不得写成未发生的结果；\n"
+        "- content_v1_facts.interactions、lore_revealed：本回合已执行交互的披露文本与本回合新揭示的线索标题/正文，必须据实体现，不得省略或改写为未披露内容；\n"
+        "- content_v1_facts.item_results：物品取得/使用是否成功及失败原因，必须如实描述；\n"
+        "- content_v1_facts.npc_updates、content_v1_facts.visible_state_changes：NPC 信念纠正后的玩家可见态度/协助状态变化，必须据实体现；\n"
+        "- content_v1_facts.interruption、content_v1_facts.interrupted、content_v1_facts.elapsed_minutes：若本回合被中断截断，必须写出中断原因与实际耗时；\n"
+        "- world_time 是权威世界时间；content_outcome 是已达成终局的状态与原因。叙事不得与权威时间或终局矛盾，存在终局时必须体现其状态与原因。\n"
         f"{_STRICT_RULES}"
     )
     user = f"""可见上下文: {visible_context}

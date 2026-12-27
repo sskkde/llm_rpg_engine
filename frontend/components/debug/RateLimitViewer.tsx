@@ -76,7 +76,7 @@ export function RateLimitViewer({ userId }: RateLimitViewerProps) {
     <div className="space-y-4">
       <Card className="p-4">
         <div className="flex items-center gap-4 mb-4">
-          <h3 className="text-lg font-semibold text-slate-800 dark:text-slate-200">
+          <h3 className="text-lg font-semibold text-ink">
             {t('rateLimitEvents')} ({total})
           </h3>
           <input
@@ -84,32 +84,32 @@ export function RateLimitViewer({ userId }: RateLimitViewerProps) {
             value={filterUserId}
             onChange={(e) => setFilterUserId(e.target.value)}
             placeholder={t('filterByUser')}
-            className="flex-1 px-3 py-1.5 text-sm border border-slate-300 dark:border-slate-600 rounded-lg dark:bg-slate-800 dark:text-slate-200"
+            className="flex-1 px-3 py-1.5 text-sm border border-line rounded-lg bg-surface text-ink"
           />
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-700">
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('userId')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('sessionId')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('provider')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('bucketKey')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('limitType')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('allowed')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('limitValue')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('currentValue')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('resetAt')}</th>
+              <tr className="border-b border-line">
+                <th className="text-left p-2 text-ink-muted">{t('userId')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('sessionId')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('provider')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('bucketKey')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('limitType')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('allowed')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('limitValue')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('currentValue')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('resetAt')}</th>
               </tr>
             </thead>
             <tbody>
               {events.map((event) => (
-                <tr key={event.event_id} className="border-b border-slate-100 dark:border-slate-800">
+                <tr key={event.event_id} className="border-b border-line/60">
                   <td className="p-2 font-mono text-xs">{event.user_id ? `${event.user_id.slice(0, 8)}...` : '-'}</td>
                   <td className="p-2 font-mono text-xs">{event.session_id ? `${event.session_id.slice(0, 8)}...` : '-'}</td>
-                  <td className="p-2 text-xs text-slate-600 dark:text-slate-400">{event.provider_name}</td>
-                  <td className="p-2 text-xs text-slate-600 dark:text-slate-400 max-w-[150px] truncate">{event.bucket_key}</td>
-                  <td className="p-2 text-xs text-slate-600 dark:text-slate-400">{event.limit_type}</td>
+                  <td className="p-2 text-xs text-ink-secondary">{event.provider_name}</td>
+                  <td className="p-2 text-xs text-ink-secondary max-w-[150px] truncate">{event.bucket_key}</td>
+                  <td className="p-2 text-xs text-ink-secondary">{event.limit_type}</td>
                   <td className="p-2">
                     {event.allowed ? (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300">
@@ -127,9 +127,9 @@ export function RateLimitViewer({ userId }: RateLimitViewerProps) {
                       </span>
                     )}
                   </td>
-                  <td className="p-2 text-xs text-slate-600 dark:text-slate-400">{event.limit_value}</td>
-                  <td className="p-2 text-xs text-slate-600 dark:text-slate-400">{event.current_value}</td>
-                  <td className="p-2 text-xs text-slate-500">
+                  <td className="p-2 text-xs text-ink-secondary">{event.limit_value}</td>
+                  <td className="p-2 text-xs text-ink-secondary">{event.current_value}</td>
+                  <td className="p-2 text-xs text-ink-muted">
                     {new Date(event.reset_at).toLocaleString()}
                   </td>
                 </tr>

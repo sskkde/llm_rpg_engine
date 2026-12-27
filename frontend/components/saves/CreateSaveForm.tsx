@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import {useTranslations} from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Input } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
@@ -29,7 +29,7 @@ export function CreateSaveForm({ onSubmit, onCancel, usedSlotNumbers }: CreateSa
     setError(null);
 
     try {
-      await onSubmit(name || t('saveSlot', {slotNumber: defaultSlot}), defaultSlot);
+      await onSubmit(name || t('saveSlot', { slotNumber: defaultSlot }), defaultSlot);
     } catch (err) {
       if (err instanceof APIError) {
         if (err.status === 409) {
@@ -55,12 +55,12 @@ export function CreateSaveForm({ onSubmit, onCancel, usedSlotNumbers }: CreateSa
         label={t('saveName')}
         value={name}
         onChange={(e) => setName(e.target.value)}
-        placeholder={t('saveSlot', {slotNumber: defaultSlot})}
+        placeholder={t('saveSlot', { slotNumber: defaultSlot })}
         disabled={isLoading}
       />
 
-      <p className="text-sm text-slate-500 dark:text-slate-400">
-        {t('saveSlot', {slotNumber: defaultSlot})}
+      <p className="text-xs text-ink-muted">
+        {t('saveSlot', { slotNumber: defaultSlot })}
       </p>
 
       <div className="flex flex-col-reverse sm:flex-row gap-3 sm:justify-end">

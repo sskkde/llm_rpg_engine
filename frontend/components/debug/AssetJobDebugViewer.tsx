@@ -104,7 +104,7 @@ export function AssetJobDebugViewer({ sessionId }: AssetJobDebugViewerProps) {
       case 'processing':
         return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300';
       case 'cancelled':
-        return 'bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300';
+        return 'bg-slate-100 text-ink-secondary bg-subtle text-ink-secondary';
       default:
         return 'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300';
     }
@@ -119,33 +119,33 @@ export function AssetJobDebugViewer({ sessionId }: AssetJobDebugViewerProps) {
       case 'bgm':
         return 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300';
       default:
-        return 'bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300';
+        return 'bg-slate-100 text-ink-secondary bg-subtle text-ink-secondary';
     }
   };
 
   return (
     <div className="space-y-4">
       <Card className="p-4">
-        <h3 className="text-lg font-semibold mb-4 text-slate-800 dark:text-slate-200">
+        <h3 className="text-lg font-semibold mb-4 text-ink">
           {t('assetJobs')} ({total})
         </h3>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-700">
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('jobId')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('type')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('status')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('provider')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('attempts')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('error')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('actions')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('created')}</th>
+              <tr className="border-b border-line">
+                <th className="text-left p-2 text-ink-muted">{t('jobId')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('type')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('status')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('provider')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('attempts')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('error')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('actions')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('created')}</th>
               </tr>
             </thead>
             <tbody>
               {jobs.map((job) => (
-                <tr key={job.job_id} className="border-b border-slate-100 dark:border-slate-800">
+                <tr key={job.job_id} className="border-b border-line/60">
                   <td className="p-2 font-mono text-xs">{job.job_id.slice(0, 8)}...</td>
                   <td className="p-2">
                     <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${getAssetTypeColor(job.asset_type)}`}>
@@ -157,11 +157,11 @@ export function AssetJobDebugViewer({ sessionId }: AssetJobDebugViewerProps) {
                       {job.status}
                     </span>
                   </td>
-                  <td className="p-2 text-xs text-slate-600 dark:text-slate-400">{job.provider_name || '-'}</td>
-                  <td className="p-2 text-xs text-slate-600 dark:text-slate-400">
+                  <td className="p-2 text-xs text-ink-secondary">{job.provider_name || '-'}</td>
+                  <td className="p-2 text-xs text-ink-secondary">
                     {job.attempt_count}/{job.max_attempts}
                   </td>
-                  <td className="p-2 text-xs text-red-600 dark:text-red-400 max-w-[200px] truncate">
+                  <td className="p-2 text-xs text-cinnabar max-w-[200px] truncate">
                     {job.error_message || '-'}
                   </td>
                   <td className="p-2">
@@ -186,7 +186,7 @@ export function AssetJobDebugViewer({ sessionId }: AssetJobDebugViewerProps) {
                       )}
                     </div>
                   </td>
-                  <td className="p-2 text-xs text-slate-500">
+                  <td className="p-2 text-xs text-ink-muted">
                     {new Date(job.created_at).toLocaleString()}
                   </td>
                 </tr>

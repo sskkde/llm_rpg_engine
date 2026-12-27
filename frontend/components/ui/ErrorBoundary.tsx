@@ -1,7 +1,7 @@
 'use client';
 
 import React, { Component, ErrorInfo, ReactNode } from 'react';
-import {useTranslations} from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Button } from './Button';
 import { Card } from './Card';
 
@@ -60,12 +60,12 @@ class ErrorBoundaryCore extends Component<Props, State> {
       }
 
       return (
-        <div className="min-h-screen flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-900">
-          <Card className="max-w-lg w-full" padding="lg">
+        <div className="min-h-screen flex items-center justify-center p-4 bg-canvas ink-atmosphere">
+          <Card variant="elevated" className="max-w-lg w-full" padding="lg">
             <div className="text-center">
-              <div className="w-16 h-16 bg-red-100 dark:bg-red-900/30 rounded-full flex items-center justify-center mx-auto mb-4">
+              <div className="w-16 h-16 bg-cinnabar/12 border border-cinnabar/30 rounded-full flex items-center justify-center mx-auto mb-5">
                 <svg
-                  className="w-8 h-8 text-red-600 dark:text-red-400"
+                  className="w-8 h-8 text-cinnabar"
                   fill="none"
                   stroke="currentColor"
                   viewBox="0 0 24 24"
@@ -73,31 +73,31 @@ class ErrorBoundaryCore extends Component<Props, State> {
                   <path
                     strokeLinecap="round"
                     strokeLinejoin="round"
-                    strokeWidth={2}
+                    strokeWidth={1.75}
                     d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"
                   />
                 </svg>
               </div>
 
-              <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100 mb-2">
+              <h2 className="text-2xl font-display font-bold text-ink mb-2">
                 {labels.title}
               </h2>
 
-              <p className="text-slate-600 dark:text-slate-400 mb-6">
+              <p className="text-ink-secondary mb-6">
                 {labels.description}
               </p>
 
               {this.state.error && (
-                <div className="mb-6 p-4 bg-red-50 dark:bg-red-900/20 rounded-lg text-left overflow-auto">
-                  <p className="text-sm font-mono text-red-800 dark:text-red-300">
+                <div className="mb-6 p-4 bg-cinnabar/10 border border-cinnabar/25 rounded-xl text-left overflow-auto">
+                  <p className="text-sm font-mono text-cinnabar">
                     {this.state.error.toString()}
                   </p>
                   {this.state.errorInfo && (
                     <details className="mt-2">
-                      <summary className="text-xs text-red-600 dark:text-red-400 cursor-pointer">
+                      <summary className="text-xs text-ink-secondary cursor-pointer hover:text-ink">
                         {labels.stackTrace}
                       </summary>
-                      <pre className="mt-2 text-xs text-red-700 dark:text-red-400 overflow-auto whitespace-pre-wrap">
+                      <pre className="mt-2 text-xs text-ink-secondary overflow-auto whitespace-pre-wrap font-mono">
                         {this.state.errorInfo.componentStack}
                       </pre>
                     </details>

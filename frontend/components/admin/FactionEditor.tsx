@@ -190,13 +190,13 @@ export function FactionEditor() {
   return (
     <div className="space-y-6">
       {error && (isCreating || editingId) && (
-        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
+        <div className="bg-cinnabar/10 border border-cinnabar/30 rounded-lg p-4">
           <p className="text-red-800 dark:text-red-200">{error}</p>
         </div>
       )}
 
       <div className="flex justify-between items-center">
-        <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+        <h2 className="text-xl font-semibold text-ink">
           {t('factions')}
         </h2>
         {!isCreating && !editingId && (
@@ -205,14 +205,14 @@ export function FactionEditor() {
       </div>
 
       {(isCreating || editingId) && (
-        <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-6">
-          <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
+        <div className="bg-surface rounded-lg border border-line p-6">
+          <h3 className="text-lg font-semibold text-ink mb-4">
             {isCreating ? t('createFaction') : t('editFaction')}
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('logicalId')} *
               </label>
               <input
@@ -220,12 +220,12 @@ export function FactionEditor() {
                 value={formData.logical_id}
                 onChange={(e) => setFormData(prev => ({ ...prev, logical_id: e.target.value }))}
                 disabled={!isCreating}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm disabled:opacity-50"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm disabled:opacity-50"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('worldId')} *
               </label>
               <input
@@ -233,30 +233,30 @@ export function FactionEditor() {
                 value={formData.world_id}
                 onChange={(e) => setFormData(prev => ({ ...prev, world_id: e.target.value }))}
                 disabled={!isCreating}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm disabled:opacity-50"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm disabled:opacity-50"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('name')} *
               </label>
               <input
                 type="text"
                 value={formData.name}
                 onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('visibility')}
               </label>
               <select
                 value={formData.visibility}
                 onChange={(e) => setFormData(prev => ({ ...prev, visibility: e.target.value }))}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
               >
                 <option value="public">{t('visibilityPublic')}</option>
                 <option value="hidden">{t('visibilityHidden')}</option>
@@ -264,26 +264,26 @@ export function FactionEditor() {
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('ideology')} (JSON)
               </label>
               <textarea
                 value={formData.ideology}
                 onChange={(e) => setFormData(prev => ({ ...prev, ideology: e.target.value }))}
                 rows={3}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm font-mono"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm font-mono"
               />
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('goals')} (JSON)
               </label>
               <textarea
                 value={formData.goals}
                 onChange={(e) => setFormData(prev => ({ ...prev, goals: e.target.value }))}
                 rows={3}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm font-mono"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm font-mono"
               />
             </div>
           </div>
@@ -297,24 +297,24 @@ export function FactionEditor() {
         </div>
       )}
 
-      <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
+      <div className="bg-surface rounded-lg border border-line overflow-hidden">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-slate-200 dark:border-slate-700">
-              <th className="text-left p-3 text-slate-500 dark:text-slate-400">{t('logicalId')}</th>
-              <th className="text-left p-3 text-slate-500 dark:text-slate-400">{t('name')}</th>
-              <th className="text-left p-3 text-slate-500 dark:text-slate-400">{t('worldId')}</th>
-              <th className="text-left p-3 text-slate-500 dark:text-slate-400">{t('visibility')}</th>
-              <th className="text-left p-3 text-slate-500 dark:text-slate-400">{t('actions')}</th>
+            <tr className="border-b border-line">
+              <th className="text-left p-3 text-ink-muted">{t('logicalId')}</th>
+              <th className="text-left p-3 text-ink-muted">{t('name')}</th>
+              <th className="text-left p-3 text-ink-muted">{t('worldId')}</th>
+              <th className="text-left p-3 text-ink-muted">{t('visibility')}</th>
+              <th className="text-left p-3 text-ink-muted">{t('actions')}</th>
             </tr>
           </thead>
           <tbody>
             {factions.map((faction) => (
-              <tr key={faction.id} className="border-b border-slate-100 dark:border-slate-800">
-                <td className="p-3 text-slate-900 dark:text-slate-100">{faction.logical_id}</td>
-                <td className="p-3 text-slate-900 dark:text-slate-100">{faction.name}</td>
-                <td className="p-3 text-slate-600 dark:text-slate-400 text-xs">{faction.world_id}</td>
-                <td className="p-3 text-slate-900 dark:text-slate-100">{faction.visibility}</td>
+              <tr key={faction.id} className="border-b border-line/60">
+                <td className="p-3 text-ink">{faction.logical_id}</td>
+                <td className="p-3 text-ink">{faction.name}</td>
+                <td className="p-3 text-ink-secondary text-xs">{faction.world_id}</td>
+                <td className="p-3 text-ink">{faction.visibility}</td>
                 <td className="p-3">
                   {deleteConfirmId === faction.id ? (
                     <div className="flex gap-2">
@@ -342,7 +342,7 @@ export function FactionEditor() {
         </table>
 
         {factions.length === 0 && (
-          <p className="text-center py-8 text-slate-500 dark:text-slate-400">{t('noFactionsFound')}</p>
+          <p className="text-center py-8 text-ink-muted">{t('noFactionsFound')}</p>
         )}
       </div>
     </div>

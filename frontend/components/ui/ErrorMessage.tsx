@@ -1,7 +1,7 @@
 'use client';
 
 import React from 'react';
-import {useTranslations} from 'next-intl';
+import { useTranslations } from 'next-intl';
 
 interface ErrorMessageProps extends React.HTMLAttributes<HTMLDivElement> {
   title?: string;
@@ -24,7 +24,7 @@ export function ErrorMessage({
   const displayTitle = title ?? t('error');
   const icon = (
     <svg
-      className="w-5 h-5 text-red-500"
+      className="w-5 h-5 text-cinnabar flex-shrink-0"
       fill="none"
       stroke="currentColor"
       viewBox="0 0 24 24"
@@ -43,25 +43,25 @@ export function ErrorMessage({
       <div
         className={`
           fixed top-0 left-0 right-0 z-50
-          bg-red-50 dark:bg-red-900/20 border-b border-red-200 dark:border-red-800
+          bg-cinnabar/12 backdrop-blur-md border-b border-cinnabar/30
           px-4 py-3
           ${className}
         `}
         {...props}
       >
-        <div className="max-w-7xl mx-auto flex items-center justify-between">
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             {icon}
             <div>
-              <h4 className="text-sm font-semibold text-red-800 dark:text-red-300">{displayTitle}</h4>
-              <p className="text-sm text-red-700 dark:text-red-400">{message}</p>
+              <h4 className="text-sm font-semibold text-cinnabar">{displayTitle}</h4>
+              <p className="text-sm text-ink">{message}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
             {onRetry && (
               <button
                 onClick={onRetry}
-                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 underline hover:text-red-800 dark:hover:text-red-300"
+                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 text-sm font-medium text-cinnabar underline hover:opacity-80 cursor-pointer"
               >
                 {t('retry')}
               </button>
@@ -69,7 +69,7 @@ export function ErrorMessage({
             {onDismiss && (
               <button
                 onClick={onDismiss}
-                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center text-red-500 hover:text-red-700 dark:hover:text-red-300"
+                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 flex items-center justify-center text-cinnabar hover:opacity-80 cursor-pointer"
                 aria-label={t('dismissError')}
               >
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -87,8 +87,8 @@ export function ErrorMessage({
     return (
       <div
         className={`
-          bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800
-          rounded-lg p-4
+          bg-cinnabar/10 border border-cinnabar/30
+          rounded-xl p-4
           ${className}
         `}
         {...props}
@@ -96,16 +96,16 @@ export function ErrorMessage({
         <div className="flex items-start gap-3">
           <div className="flex-shrink-0 mt-0.5">{icon}</div>
           <div className="flex-1 min-w-0">
-            <h4 className="text-sm font-semibold text-red-800 dark:text-red-300">{displayTitle}</h4>
-            <p className="text-sm text-red-700 dark:text-red-400 mt-1">{message}</p>
+            <h4 className="text-sm font-semibold text-cinnabar">{displayTitle}</h4>
+            <p className="text-sm text-ink-secondary mt-1">{message}</p>
           </div>
         </div>
         {(onRetry || onDismiss) && (
-          <div className="flex items-center gap-3 mt-3 pt-3 border-t border-red-200 dark:border-red-800">
+          <div className="flex items-center gap-3 mt-3 pt-3 border-t border-cinnabar/20">
             {onRetry && (
               <button
                 onClick={onRetry}
-                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 text-sm font-medium text-red-700 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300"
+                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 text-sm font-medium text-cinnabar hover:opacity-80 cursor-pointer"
               >
                 {t('retry')}
               </button>
@@ -113,7 +113,7 @@ export function ErrorMessage({
             {onDismiss && (
               <button
                 onClick={onDismiss}
-                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 text-sm text-red-600 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300"
+                className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 text-sm text-ink-secondary hover:text-ink cursor-pointer"
               >
                 {t('dismiss')}
               </button>
@@ -128,7 +128,7 @@ export function ErrorMessage({
   return (
     <div
       className={`
-        flex items-center gap-2 text-sm text-red-600 dark:text-red-400
+        flex items-center gap-2 text-sm text-cinnabar
         ${className}
       `}
       {...props}
@@ -138,7 +138,7 @@ export function ErrorMessage({
       {onRetry && (
         <button
           onClick={onRetry}
-          className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 text-sm font-medium text-red-700 dark:text-red-400 hover:text-red-800 dark:hover:text-red-300"
+          className="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 text-sm font-medium text-cinnabar underline hover:opacity-80 cursor-pointer"
         >
           {t('retry')}
         </button>

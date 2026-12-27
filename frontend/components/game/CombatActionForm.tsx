@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import {useTranslations} from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/Button';
 import type { CombatActionRequest } from '@/types/api';
 
@@ -45,7 +45,7 @@ export function CombatActionForm({ onSubmit, isDisabled, hasTarget }: CombatActi
         ))}
       </div>
       {actionType === 'attack' && !hasTarget && (
-        <p className="text-sm text-yellow-600 dark:text-yellow-400">
+        <p className="text-xs text-gold">
           {t('selectTarget')}
         </p>
       )}

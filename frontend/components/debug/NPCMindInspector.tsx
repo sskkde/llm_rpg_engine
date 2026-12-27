@@ -22,19 +22,19 @@ function CollapsibleSection({ title, count, children }: CollapsibleSectionProps)
   const [isOpen, setIsOpen] = useState(true);
 
   return (
-    <div className="border border-slate-200 dark:border-slate-700 rounded-lg overflow-hidden">
+    <div className="border border-line rounded-lg overflow-hidden">
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className="w-full flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/50 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+        className="w-full flex items-center justify-between p-3 bg-subtle/50 hover:bg-hover transition-colors"
       >
-        <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+        <span className="text-sm font-medium text-ink-secondary">
           {title}
-          <span className="ml-2 text-xs px-2 py-0.5 bg-slate-200 dark:bg-slate-700 rounded-full">
+          <span className="ml-2 text-xs px-2 py-0.5 bg-hover rounded-full">
             {count}
           </span>
         </span>
         <svg
-          className={`w-4 h-4 text-slate-500 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+          className={`w-4 h-4 text-ink-muted transition-transform ${isOpen ? 'rotate-180' : ''}`}
           fill="none"
           stroke="currentColor"
           viewBox="0 0 24 24"
@@ -54,9 +54,9 @@ function CollapsibleSection({ title, count, children }: CollapsibleSectionProps)
 function BeliefItem({ belief }: { belief: NPCBelief }) {
   const t = useTranslations('Debug');
   return (
-    <div className="bg-white dark:bg-slate-800 p-2 rounded border border-slate-100 dark:border-slate-700">
-      <p className="text-sm text-slate-700 dark:text-slate-300">{belief.content}</p>
-      <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+    <div className="bg-surface p-2 rounded border border-line">
+      <p className="text-sm text-ink-secondary">{belief.content}</p>
+      <div className="mt-1 flex items-center gap-2 text-xs text-ink-muted">
         <span>{t('confidence')}: {Math.round(belief.confidence * 100)}%</span>
         {belief.source_turn !== undefined && (
           <span>{t('sourceTurn')}: {belief.source_turn}</span>
@@ -69,9 +69,9 @@ function BeliefItem({ belief }: { belief: NPCBelief }) {
 function MemoryItem({ memory }: { memory: NPCMemory }) {
   const t = useTranslations('Debug');
   return (
-    <div className="bg-white dark:bg-slate-800 p-2 rounded border border-slate-100 dark:border-slate-700">
-      <p className="text-sm text-slate-700 dark:text-slate-300">{memory.content}</p>
-      <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+    <div className="bg-surface p-2 rounded border border-line">
+      <p className="text-sm text-ink-secondary">{memory.content}</p>
+      <div className="mt-1 flex items-center gap-2 text-xs text-ink-muted">
         <span>{t('strength')}: {Math.round(memory.strength * 100)}%</span>
         <span>{t('type')}: {memory.memory_type}</span>
         <span>{t('turn')}: {memory.created_turn}</span>
@@ -83,9 +83,9 @@ function MemoryItem({ memory }: { memory: NPCMemory }) {
 function SecretItem({ secret }: { secret: NPCSecret }) {
   const t = useTranslations('Debug');
   return (
-    <div className="bg-white dark:bg-slate-800 p-2 rounded border border-slate-100 dark:border-slate-700">
-      <p className="text-sm text-slate-700 dark:text-slate-300">{secret.content}</p>
-      <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+    <div className="bg-surface p-2 rounded border border-line">
+      <p className="text-sm text-ink-secondary">{secret.content}</p>
+      <div className="mt-1 flex items-center gap-2 text-xs text-ink-muted">
         <span>{t('revealWillingness')}: {Math.round(secret.reveal_willingness * 100)}%</span>
         {secret.known_by.length > 0 && (
           <span>{t('knownBy')}: {secret.known_by.join(', ')}</span>
@@ -98,9 +98,9 @@ function SecretItem({ secret }: { secret: NPCSecret }) {
 function GoalItem({ goal }: { goal: NPCGoal }) {
   const t = useTranslations('Debug');
   return (
-    <div className="bg-white dark:bg-slate-800 p-2 rounded border border-slate-100 dark:border-slate-700">
-      <p className="text-sm text-slate-700 dark:text-slate-300">{goal.description}</p>
-      <div className="mt-1 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+    <div className="bg-surface p-2 rounded border border-line">
+      <p className="text-sm text-ink-secondary">{goal.description}</p>
+      <div className="mt-1 flex items-center gap-2 text-xs text-ink-muted">
         <span>{t('priority')}: {goal.priority}</span>
         <span>{t('status')}: {goal.status}</span>
       </div>
@@ -111,9 +111,9 @@ function GoalItem({ goal }: { goal: NPCGoal }) {
 function ForbiddenKnowledgeItem({ knowledge }: { knowledge: NPCForbiddenKnowledge }) {
   const t = useTranslations('Debug');
   return (
-    <div className="bg-white dark:bg-slate-800 p-2 rounded border border-slate-100 dark:border-slate-700">
-      <p className="text-sm text-slate-700 dark:text-slate-300">{knowledge.content}</p>
-      <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+    <div className="bg-surface p-2 rounded border border-line">
+      <p className="text-sm text-ink-secondary">{knowledge.content}</p>
+      <div className="mt-1 text-xs text-ink-muted">
         <span>{t('source')}: {knowledge.source}</span>
       </div>
     </div>
@@ -123,24 +123,24 @@ function ForbiddenKnowledgeItem({ knowledge }: { knowledge: NPCForbiddenKnowledg
 function RelationshipItem({ relationship }: { relationship: NPCRelationshipMemory }) {
   const t = useTranslations('Debug');
   return (
-    <div className="bg-white dark:bg-slate-800 p-2 rounded border border-slate-100 dark:border-slate-700">
+    <div className="bg-surface p-2 rounded border border-line">
       <div className="flex items-center justify-between">
-        <span className="text-sm font-medium text-slate-700 dark:text-slate-300">
+        <span className="text-sm font-medium text-ink-secondary">
           {relationship.target_name}
         </span>
-        <span className="text-xs px-2 py-0.5 bg-slate-100 dark:bg-slate-700 rounded text-slate-600 dark:text-slate-400">
+        <span className="text-xs px-2 py-0.5 bg-subtle rounded text-ink-secondary">
           {relationship.relationship_type}
         </span>
       </div>
       {relationship.trust_score !== undefined && (
-        <div className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+        <div className="mt-1 text-xs text-ink-muted">
           {t('trustScore')}: {Math.round(relationship.trust_score * 100)}%
         </div>
       )}
       {relationship.memories.length > 0 && (
         <div className="mt-2 space-y-1">
           {relationship.memories.map((memory, idx) => (
-            <p key={idx} className="text-xs text-slate-500 dark:text-slate-400 italic">
+            <p key={idx} className="text-xs text-ink-muted italic">
               &ldquo;{memory}&rdquo;
             </p>
           ))}
@@ -234,13 +234,13 @@ export function NPCMindInspector({ sessionId }: NPCMindInspectorProps) {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-4">
-        <label className="text-sm font-medium text-slate-700 dark:text-slate-300">
+        <label className="text-sm font-medium text-ink-secondary">
           {t('selectNpc')}:
         </label>
         <select
           value={selectedNpcId}
           onChange={(e) => setSelectedNpcId(e.target.value)}
-          className="flex-1 max-w-xs px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          className="flex-1 max-w-xs px-3 py-2 bg-surface border border-line rounded-lg text-sm text-ink focus:outline-none focus:ring-2 focus:ring-gold/50"
         >
           {npcs.map((npc) => (
             <option key={npc.npc_id} value={npc.npc_id}>
@@ -257,13 +257,13 @@ export function NPCMindInspector({ sessionId }: NPCMindInspectorProps) {
       {mind && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            <h3 className="text-lg font-semibold text-ink">
               {mind.npc_name}
             </h3>
             <span className={`text-xs px-2 py-1 rounded ${
               mind.viewer_role === 'admin'
-                ? 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300'
-                : 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300'
+                ? 'bg-gold/15 text-gold'
+                : 'bg-amber-100 dark:bg-amber-900/30 text-gold'
             }`}>
               {mind.viewer_role === 'admin' ? t('adminView') : t('auditorView')}
             </span>
@@ -271,7 +271,7 @@ export function NPCMindInspector({ sessionId }: NPCMindInspectorProps) {
 
           <CollapsibleSection title={t('beliefs')} count={mind.beliefs.length}>
             {mind.beliefs.length === 0 ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">{t('noBeliefs')}</p>
+              <p className="text-sm text-ink-muted">{t('noBeliefs')}</p>
             ) : (
               mind.beliefs.map((belief) => (
                 <BeliefItem key={belief.belief_id} belief={belief} />
@@ -281,7 +281,7 @@ export function NPCMindInspector({ sessionId }: NPCMindInspectorProps) {
 
           <CollapsibleSection title={t('privateMemories')} count={mind.private_memories.length}>
             {mind.private_memories.length === 0 ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">{t('noMemories')}</p>
+              <p className="text-sm text-ink-muted">{t('noMemories')}</p>
             ) : (
               mind.private_memories.map((memory) => (
                 <MemoryItem key={memory.memory_id} memory={memory} />
@@ -291,7 +291,7 @@ export function NPCMindInspector({ sessionId }: NPCMindInspectorProps) {
 
           <CollapsibleSection title={t('secrets')} count={mind.secrets.length}>
             {mind.secrets.length === 0 ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">{t('noSecrets')}</p>
+              <p className="text-sm text-ink-muted">{t('noSecrets')}</p>
             ) : (
               mind.secrets.map((secret) => (
                 <SecretItem key={secret.secret_id} secret={secret} />
@@ -301,7 +301,7 @@ export function NPCMindInspector({ sessionId }: NPCMindInspectorProps) {
 
           <CollapsibleSection title={t('goals')} count={mind.goals.length}>
             {mind.goals.length === 0 ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">{t('noGoals')}</p>
+              <p className="text-sm text-ink-muted">{t('noGoals')}</p>
             ) : (
               mind.goals.map((goal) => (
                 <GoalItem key={goal.goal_id} goal={goal} />
@@ -311,7 +311,7 @@ export function NPCMindInspector({ sessionId }: NPCMindInspectorProps) {
 
           <CollapsibleSection title={t('forbiddenKnowledge')} count={mind.forbidden_knowledge.length}>
             {mind.forbidden_knowledge.length === 0 ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">{t('noForbiddenKnowledge')}</p>
+              <p className="text-sm text-ink-muted">{t('noForbiddenKnowledge')}</p>
             ) : (
               mind.forbidden_knowledge.map((knowledge) => (
                 <ForbiddenKnowledgeItem key={knowledge.knowledge_id} knowledge={knowledge} />
@@ -321,7 +321,7 @@ export function NPCMindInspector({ sessionId }: NPCMindInspectorProps) {
 
           <CollapsibleSection title={t('relationships')} count={mind.relationship_memories.length}>
             {mind.relationship_memories.length === 0 ? (
-              <p className="text-sm text-slate-500 dark:text-slate-400">{t('noRelationships')}</p>
+              <p className="text-sm text-ink-muted">{t('noRelationships')}</p>
             ) : (
               mind.relationship_memories.map((relationship) => (
                 <RelationshipItem key={relationship.target_entity_id} relationship={relationship} />

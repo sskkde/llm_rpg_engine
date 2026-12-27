@@ -10,6 +10,7 @@ import type { AssetResponse, AssetJobResponse } from '@/types/api';
 interface NPCPortraitProps {
   npcId: string;
   sessionId?: string;
+  name?: string;
   mood?: string;
   artStyle?: string;
   debug?: boolean;
@@ -22,7 +23,7 @@ function getMoodEmoji(mood?: string): string {
   return '🧑';
 }
 
-export function NPCPortrait({ npcId, sessionId, mood, artStyle, debug }: NPCPortraitProps) {
+export function NPCPortrait({ npcId, sessionId, name, mood, artStyle, debug }: NPCPortraitProps) {
   const t = useTranslations('Assets');
 
   // Track the session identity for async job flow
@@ -135,7 +136,12 @@ export function NPCPortrait({ npcId, sessionId, mood, artStyle, debug }: NPCPort
 
   if (sessionId) {
     if (!jobId && !jobInitError) {
-      return <AssetFallback variant="loading" message={t('generating')} />;
+      return (
+        <div className="inline-flex flex-col items-center gap-1.5 px-2.5 py-2 rounded-xl border border-line bg-surface/80">
+          <AssetFallback variant="loading" message={t('generating')} />
+          {name && <span className="text-xs font-display text-ink-secondary">{name}</span>}
+        </div>
+      );
     }
 
     if (jobInitError) {
@@ -143,7 +149,12 @@ export function NPCPortrait({ npcId, sessionId, mood, artStyle, debug }: NPCPort
     }
 
     if (isJobLoading || (job && (job.status === 'pending' || job.status === 'processing'))) {
-      return <AssetFallback variant="loading" message={t('generating')} />;
+      return (
+        <div className="inline-flex flex-col items-center gap-1.5 px-2.5 py-2 rounded-xl border border-line bg-surface/80">
+          <AssetFallback variant="loading" message={t('generating')} />
+          {name && <span className="text-xs font-display text-ink-secondary">{name}</span>}
+        </div>
+      );
     }
 
     if (jobError || (job && (job.status === 'failed' || job.status === 'dead_lettered'))) {
@@ -160,24 +171,27 @@ export function NPCPortrait({ npcId, sessionId, mood, artStyle, debug }: NPCPort
     const showImage = resultUrl && !imageError;
 
     return (
-      <div className="relative inline-flex items-center justify-center w-24 h-24 rounded-full bg-gradient-to-br from-blue-400 to-purple-500 overflow-hidden">
-        {showImage ? (
-          <img
-            src={resultUrl}
-            alt="NPC Portrait"
-            className="w-full h-full object-cover"
-            onError={() => setImageError(true)}
-          />
-        ) : (
-          <span className="text-3xl text-white select-none">
-            {getMoodEmoji(mood)}
-          </span>
-        )}
-        {debug && job && (
-          <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 text-[8px] text-slate-400 whitespace-nowrap">
-            {job.status}
-          </div>
-        )}
+      <div className="inline-flex flex-col items-center gap-1.5">
+        <div className="relative inline-flex items-center justify-center w-20 h-20 rounded-full ring-2 ring-gold/45 bg-gradient-to-br from-[#1f3135] via-[#172129] to-[#101419] shadow-md overflow-hidden">
+          {showImage ? (
+            <img
+              src={resultUrl}
+              alt="NPC Portrait"
+              className="w-full h-full object-cover"
+              onError={() => setImageError(true)}
+            />
+          ) : (
+            <span className="text-3xl text-ink select-none">
+              {getMoodEmoji(mood)}
+            </span>
+          )}
+          {debug && job && (
+            <div className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 px-1 rounded bg-black/70 text-[9px] text-ink-secondary whitespace-nowrap">
+              {job.status}
+            </div>
+          )}
+        </div>
+        {name && <span className="text-xs font-display text-ink-secondary max-w-[84px] truncate">{name}</span>}
       </div>
     );
   }
@@ -197,15 +211,18 @@ export function NPCPortrait({ npcId, sessionId, mood, artStyle, debug }: NPCPort
   }
 
   return (
-    <div className="relative inline-flex items-center justify-center w-16 h-16 rounded-full bg-gradient-to-br from-blue-400 to-purple-500">
-      <span className="text-2xl text-white select-none">
-        {getMoodEmoji(mood)}
-      </span>
-      {debug && asset && (
-        <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 text-[8px] text-slate-400 whitespace-nowrap">
-          {asset.cache_hit ? 'cached' : asset.generation_status}
-        </div>
-      )}
+    <div className="inline-flex flex-col items-center gap-1.5">
+      <div className="relative inline-flex items-center justify-center w-16 h-16 rounded-full ring-2 ring-gold/45 bg-gradient-to-br from-[#1f3135] via-[#172129] to-[#101419] shadow-md">
+        <span className="text-2xl text-ink select-none">
+          {getMoodEmoji(mood)}
+        </span>
+        {debug && asset && (
+          <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 px-1 rounded bg-black/70 text-[9px] text-ink-secondary whitespace-nowrap">
+            {asset.cache_hit ? 'cached' : asset.generation_status}
+          </div>
+        )}
+      </div>
+      {name && <span className="text-xs font-display text-ink-secondary">{name}</span>}
     </div>
   );
 }

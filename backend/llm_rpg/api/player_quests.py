@@ -136,7 +136,7 @@ def _content_v1_objectives(
         step_id = str(step.get("id") or "")
         objectives.append(QuestObjective(
             step_no=index,
-            objective=step_id,
+            objective=str(step.get("name") or step.get("description") or step_id),
             completed=step_id in completed_step_ids,
         ))
     return objectives

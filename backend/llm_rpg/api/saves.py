@@ -1,8 +1,8 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 from sqlalchemy.orm import Session
 
 from ..storage.database import get_db
@@ -11,6 +11,12 @@ from ..storage.repositories import SaveSlotRepository, SessionRepository, WorldR
 from .auth import get_current_active_user
 
 router = APIRouter(prefix="/saves", tags=["saves"])
+
+
+def _to_utc_aware(dt: datetime) -> datetime:
+    if dt.tzinfo is None:
+        return dt.astimezone().astimezone(timezone.utc)
+    return dt.astimezone(timezone.utc)
 
 
 class SaveSlotCreateRequest(BaseModel):
@@ -33,6 +39,10 @@ class SaveSlotResponse(BaseModel):
     class Config:
         from_attributes = True
 
+    @field_serializer("created_at")
+    def _serialize_created_at(self, value: datetime) -> str:
+        return _to_utc_aware(value).isoformat()
+
 
 class SessionSummaryResponse(BaseModel):
     id: str
@@ -43,6 +53,10 @@ class SessionSummaryResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+    @field_serializer("started_at", "last_played_at")
+    def _serialize_session_timestamps(self, value: datetime) -> str:
+        return _to_utc_aware(value).isoformat()
 
 
 class SaveSlotDetailResponse(BaseModel):
@@ -55,6 +69,10 @@ class SaveSlotDetailResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+    @field_serializer("created_at")
+    def _serialize_created_at(self, value: datetime) -> str:
+        return _to_utc_aware(value).isoformat()
 
 
 class ManualSaveRequest(BaseModel):

@@ -59,7 +59,7 @@ export function ContextBuildAudit({ sessionId, buildId }: ContextBuildAuditProps
       <Card className="p-4">
         <button
           onClick={loadData}
-          className="w-full py-2 px-4 bg-indigo-600 dark:bg-indigo-500 text-white rounded-lg hover:bg-indigo-700 dark:hover:bg-indigo-600 transition-colors"
+          className="w-full py-2 px-4 bg-gold dark:bg-gold text-white rounded-lg hover:bg-indigo-700 dark:hover:bg-gold transition-colors"
         >
           {t('loadContextBuildAudit')}
         </button>
@@ -80,11 +80,11 @@ export function ContextBuildAudit({ sessionId, buildId }: ContextBuildAuditProps
   const renderMemoryEntry = (memory: MemoryAuditResponse, index: number) => {
     const isIncluded = memory.included;
     const borderColor = isIncluded
-      ? 'border-green-200 dark:border-green-800'
-      : 'border-red-200 dark:border-red-800';
+      ? 'border-jade/30'
+      : 'border-cinnabar/30';
     const bgColor = isIncluded
-      ? 'bg-green-50 dark:bg-green-900/20'
-      : 'bg-red-50 dark:bg-red-900/20';
+      ? 'bg-jade/10'
+      : 'bg-cinnabar/10';
 
     const reasonColor = getReasonColorClass(memory.reason);
 
@@ -98,7 +98,7 @@ export function ContextBuildAudit({ sessionId, buildId }: ContextBuildAuditProps
             <span className={`px-2 py-1 rounded text-xs font-medium ${isIncluded ? 'bg-green-200 dark:bg-green-800 text-green-900 dark:text-green-100' : 'bg-red-200 dark:bg-red-800 text-red-900 dark:text-red-100'}`}>
               {isIncluded ? t('included') : t('excluded')}
             </span>
-            <span className="font-mono text-xs text-slate-600 dark:text-slate-400">
+            <span className="font-mono text-xs text-ink-secondary">
               {memory.memory_id.slice(0, 12)}...
             </span>
           </div>
@@ -109,35 +109,35 @@ export function ContextBuildAudit({ sessionId, buildId }: ContextBuildAuditProps
 
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
           <div>
-            <span className="text-slate-500 dark:text-slate-400">{t('memoryType')}:</span>
-            <span className="ml-1 text-slate-700 dark:text-slate-300">{memory.memory_type}</span>
+            <span className="text-ink-muted">{t('memoryType')}:</span>
+            <span className="ml-1 text-ink-secondary">{memory.memory_type}</span>
           </div>
           <div>
-            <span className="text-slate-500 dark:text-slate-400">{t('ownerId')}:</span>
-            <span className="ml-1 font-mono text-xs text-slate-700 dark:text-slate-300">
+            <span className="text-ink-muted">{t('ownerId')}:</span>
+            <span className="ml-1 font-mono text-xs text-ink-secondary">
               {memory.owner_id.slice(0, 8)}...
             </span>
           </div>
           {memory.relevance_score !== undefined && (
             <div>
-              <span className="text-slate-500 dark:text-slate-400">{t('relevanceScore')}:</span>
-              <span className="ml-1 text-slate-700 dark:text-slate-300">
+              <span className="text-ink-muted">{t('relevanceScore')}:</span>
+              <span className="ml-1 text-ink-secondary">
                 {memory.relevance_score.toFixed(3)}
               </span>
             </div>
           )}
           {memory.importance_score !== undefined && (
             <div>
-              <span className="text-slate-500 dark:text-slate-400">{t('importanceScore')}:</span>
-              <span className="ml-1 text-slate-700 dark:text-slate-300">
+              <span className="text-ink-muted">{t('importanceScore')}:</span>
+              <span className="ml-1 text-ink-secondary">
                 {memory.importance_score.toFixed(3)}
               </span>
             </div>
           )}
           {memory.recency_score !== undefined && (
             <div>
-              <span className="text-slate-500 dark:text-slate-400">{t('recencyScore')}:</span>
-              <span className="ml-1 text-slate-700 dark:text-slate-300">
+              <span className="text-ink-muted">{t('recencyScore')}:</span>
+              <span className="ml-1 text-ink-secondary">
                 {memory.recency_score.toFixed(3)}
               </span>
             </div>
@@ -158,7 +158,7 @@ export function ContextBuildAudit({ sessionId, buildId }: ContextBuildAuditProps
         </div>
 
         {memory.notes && (
-          <div className="text-sm text-slate-600 dark:text-slate-400 italic">
+          <div className="text-sm text-ink-secondary italic">
             {memory.notes}
           </div>
         )}
@@ -173,13 +173,13 @@ export function ContextBuildAudit({ sessionId, buildId }: ContextBuildAuditProps
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+        <h3 className="text-lg font-semibold text-ink">
           {t('contextBuildAuditTitle')}
         </h3>
         <button
           onClick={loadData}
           disabled={isLoading}
-          className="text-sm text-indigo-600 dark:text-indigo-400 hover:underline disabled:opacity-50"
+          className="text-sm text-gold hover:underline disabled:opacity-50"
         >
           {isLoading ? t('refreshing') : t('refresh')}
         </button>
@@ -190,55 +190,55 @@ export function ContextBuildAudit({ sessionId, buildId }: ContextBuildAuditProps
       <Card className="p-4 space-y-4">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
           <div>
-            <span className="text-slate-500 dark:text-slate-400">{t('buildId')}:</span>
-            <span className="ml-1 font-mono text-xs text-slate-700 dark:text-slate-300">
+            <span className="text-ink-muted">{t('buildId')}:</span>
+            <span className="ml-1 font-mono text-xs text-ink-secondary">
               {data.build_id.slice(0, 12)}...
             </span>
           </div>
           <div>
-            <span className="text-slate-500 dark:text-slate-400">{t('turnNo')}:</span>
-            <span className="ml-1 text-slate-700 dark:text-slate-300">{data.turn_no}</span>
+            <span className="text-ink-muted">{t('turnNo')}:</span>
+            <span className="ml-1 text-ink-secondary">{data.turn_no}</span>
           </div>
           <div>
-            <span className="text-slate-500 dark:text-slate-400">{t('perspectiveType')}:</span>
-            <span className="ml-1 text-slate-700 dark:text-slate-300">{data.perspective_type}</span>
+            <span className="text-ink-muted">{t('perspectiveType')}:</span>
+            <span className="ml-1 text-ink-secondary">{data.perspective_type}</span>
           </div>
           <div>
-            <span className="text-slate-500 dark:text-slate-400">{t('perspectiveId')}:</span>
-            <span className="ml-1 font-mono text-xs text-slate-700 dark:text-slate-300">
+            <span className="text-ink-muted">{t('perspectiveId')}:</span>
+            <span className="ml-1 font-mono text-xs text-ink-secondary">
               {data.perspective_id.slice(0, 8)}...
             </span>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-sm bg-slate-50 dark:bg-slate-700/50 p-3 rounded-lg">
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-sm bg-subtle/50 p-3 rounded-lg">
           <div className="text-center">
-            <span className="text-slate-500 dark:text-slate-400">{t('totalCandidates')}</span>
-            <div className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100">
+            <span className="text-ink-muted">{t('totalCandidates')}</span>
+            <div className="mt-1 text-lg font-semibold text-ink">
               {data.total_candidates}
             </div>
           </div>
           <div className="text-center">
-            <span className="text-slate-500 dark:text-slate-400">{t('includedCount')}</span>
-            <div className="mt-1 text-lg font-semibold text-green-600 dark:text-green-400">
+            <span className="text-ink-muted">{t('includedCount')}</span>
+            <div className="mt-1 text-lg font-semibold text-jade">
               {data.included_count}
             </div>
           </div>
           <div className="text-center">
-            <span className="text-slate-500 dark:text-slate-400">{t('excludedCount')}</span>
-            <div className="mt-1 text-lg font-semibold text-red-600 dark:text-red-400">
+            <span className="text-ink-muted">{t('excludedCount')}</span>
+            <div className="mt-1 text-lg font-semibold text-cinnabar">
               {data.excluded_count}
             </div>
           </div>
           <div className="text-center">
-            <span className="text-slate-500 dark:text-slate-400">{t('inclusionRate')}</span>
-            <div className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100">
+            <span className="text-ink-muted">{t('inclusionRate')}</span>
+            <div className="mt-1 text-lg font-semibold text-ink">
               {includedPercentage}%
             </div>
           </div>
           <div className="text-center">
-            <span className="text-slate-500 dark:text-slate-400">{t('buildDuration')}</span>
-            <div className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100">
+            <span className="text-ink-muted">{t('buildDuration')}</span>
+            <div className="mt-1 text-lg font-semibold text-ink">
               {data.build_duration_ms}ms
             </div>
           </div>
@@ -246,12 +246,12 @@ export function ContextBuildAudit({ sessionId, buildId }: ContextBuildAuditProps
 
         <div className="grid grid-cols-2 gap-4 text-sm">
           <div>
-            <span className="text-slate-500 dark:text-slate-400">{t('tokenCount')}:</span>
-            <span className="ml-1 text-slate-700 dark:text-slate-300">{data.context_token_count}</span>
+            <span className="text-ink-muted">{t('tokenCount')}:</span>
+            <span className="ml-1 text-ink-secondary">{data.context_token_count}</span>
           </div>
           <div>
-            <span className="text-slate-500 dark:text-slate-400">{t('charCount')}:</span>
-            <span className="ml-1 text-slate-700 dark:text-slate-300">{data.context_char_count}</span>
+            <span className="text-ink-muted">{t('charCount')}:</span>
+            <span className="ml-1 text-ink-secondary">{data.context_char_count}</span>
           </div>
         </div>
       </Card>
@@ -265,7 +265,7 @@ export function ContextBuildAudit({ sessionId, buildId }: ContextBuildAuditProps
           {data.included_memories.length > 0 ? (
             data.included_memories.map((memory, i) => renderMemoryEntry(memory, i))
           ) : (
-            <p className="text-slate-500 dark:text-slate-400">{t('noIncludedMemories')}</p>
+            <p className="text-ink-muted">{t('noIncludedMemories')}</p>
           )}
         </div>
       </CollapsibleSection>
@@ -279,7 +279,7 @@ export function ContextBuildAudit({ sessionId, buildId }: ContextBuildAuditProps
           {data.excluded_memories.length > 0 ? (
             data.excluded_memories.map((memory, i) => renderMemoryEntry(memory, i))
           ) : (
-            <p className="text-slate-500 dark:text-slate-400">{t('noExcludedMemories')}</p>
+            <p className="text-ink-muted">{t('noExcludedMemories')}</p>
           )}
         </div>
       </CollapsibleSection>
@@ -287,14 +287,14 @@ export function ContextBuildAudit({ sessionId, buildId }: ContextBuildAuditProps
       {data.owner_id && (
         <Card className="p-4">
           <div className="text-sm">
-            <span className="text-slate-500 dark:text-slate-400">{t('ownerId')}:</span>
-            <span className="ml-1 font-mono text-xs text-slate-700 dark:text-slate-300">
+            <span className="text-ink-muted">{t('ownerId')}:</span>
+            <span className="ml-1 font-mono text-xs text-ink-secondary">
               {data.owner_id}
             </span>
           </div>
           <div className="text-sm mt-2">
-            <span className="text-slate-500 dark:text-slate-400">{t('createdAt')}:</span>
-            <span className="ml-1 text-slate-700 dark:text-slate-300">
+            <span className="text-ink-muted">{t('createdAt')}:</span>
+            <span className="ml-1 text-ink-secondary">
               {new Date(data.created_at).toLocaleString()}
             </span>
           </div>

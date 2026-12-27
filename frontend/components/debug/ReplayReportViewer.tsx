@@ -44,14 +44,14 @@ export function ReplayReportViewer({ report, onClose }: ReplayReportViewerProps)
 
       <CardContent className="space-y-6">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-          <div className="bg-slate-50 dark:bg-slate-800/50 p-3 rounded-lg">
-            <span className="text-slate-500 dark:text-slate-400 block text-xs mb-1">
+          <div className="bg-subtle/50 p-3 rounded-lg">
+            <span className="text-ink-muted block text-xs mb-1">
               {t('deterministic')}
             </span>
             <span
               className={
                 report.deterministic
-                  ? 'text-green-600 dark:text-green-400 font-medium'
+                  ? 'text-jade font-medium'
                   : 'text-amber-600 dark:text-amber-400 font-medium'
               }
             >
@@ -59,29 +59,29 @@ export function ReplayReportViewer({ report, onClose }: ReplayReportViewerProps)
             </span>
           </div>
 
-          <div className="bg-slate-50 dark:bg-slate-800/50 p-3 rounded-lg">
-            <span className="text-slate-500 dark:text-slate-400 block text-xs mb-1">
+          <div className="bg-subtle/50 p-3 rounded-lg">
+            <span className="text-ink-muted block text-xs mb-1">
               {t('llmCalls')}
             </span>
-            <span className="font-medium text-slate-900 dark:text-slate-100">
+            <span className="font-medium text-ink">
               {report.llm_calls_made}
             </span>
           </div>
 
-          <div className="bg-slate-50 dark:bg-slate-800/50 p-3 rounded-lg">
-            <span className="text-slate-500 dark:text-slate-400 block text-xs mb-1">
+          <div className="bg-subtle/50 p-3 rounded-lg">
+            <span className="text-ink-muted block text-xs mb-1">
               {t('events')}
             </span>
-            <span className="font-medium text-slate-900 dark:text-slate-100">
+            <span className="font-medium text-ink">
               {report.replayed_event_count}
             </span>
           </div>
 
-          <div className="bg-slate-50 dark:bg-slate-800/50 p-3 rounded-lg">
-            <span className="text-slate-500 dark:text-slate-400 block text-xs mb-1">
+          <div className="bg-subtle/50 p-3 rounded-lg">
+            <span className="text-ink-muted block text-xs mb-1">
               {t('stateChanges')}
             </span>
-            <span className="font-medium text-slate-900 dark:text-slate-100">
+            <span className="font-medium text-ink">
               {report.state_diff.entries.length}
             </span>
           </div>
@@ -97,7 +97,7 @@ export function ReplayReportViewer({ report, onClose }: ReplayReportViewerProps)
               {report.warnings.map((warning, index) => (
                 <div
                   key={index}
-                  className="text-sm p-2 bg-amber-50 dark:bg-amber-900/20 rounded text-amber-700 dark:text-amber-300"
+                  className="text-sm p-2 bg-gold/10 rounded text-gold"
                 >
                   {warning}
                 </div>

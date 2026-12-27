@@ -116,7 +116,7 @@ export function AssetQueueViewer({ sessionId }: AssetQueueViewerProps) {
 
   const getStatusColor = (status: string, isDeadLettered?: boolean) => {
     if (isDeadLettered) {
-      return 'bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300';
+      return 'bg-slate-100 text-ink-secondary bg-subtle text-ink-secondary';
     }
     switch (status) {
       case 'completed':
@@ -128,7 +128,7 @@ export function AssetQueueViewer({ sessionId }: AssetQueueViewerProps) {
       case 'pending':
         return 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300';
       case 'cancelled':
-        return 'bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300';
+        return 'bg-slate-100 text-ink-secondary bg-subtle text-ink-secondary';
       default:
         return 'bg-gray-100 text-gray-700 dark:bg-gray-900 dark:text-gray-300';
     }
@@ -143,7 +143,7 @@ export function AssetQueueViewer({ sessionId }: AssetQueueViewerProps) {
       case 'bgm':
         return 'bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300';
       default:
-        return 'bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300';
+        return 'bg-slate-100 text-ink-secondary bg-subtle text-ink-secondary';
     }
   };
 
@@ -168,7 +168,7 @@ export function AssetQueueViewer({ sessionId }: AssetQueueViewerProps) {
     <div className="space-y-4">
       <Card className="p-4">
         <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-          <h3 className="text-lg font-semibold text-slate-800 dark:text-slate-200">
+          <h3 className="text-lg font-semibold text-ink">
             {t('assetJobs')} ({total})
           </h3>
           
@@ -178,9 +178,9 @@ export function AssetQueueViewer({ sessionId }: AssetQueueViewerProps) {
                 type="checkbox"
                 checked={autoRefresh}
                 onChange={(e) => setAutoRefresh(e.target.checked)}
-                className="rounded border-slate-300 dark:border-slate-600"
+                className="rounded border-line"
               />
-              <span className="text-slate-600 dark:text-slate-400">{t('autoRefresh')}</span>
+              <span className="text-ink-secondary">{t('autoRefresh')}</span>
             </label>
 
             <Button
@@ -201,8 +201,8 @@ export function AssetQueueViewer({ sessionId }: AssetQueueViewerProps) {
               onClick={() => setStatusFilter(filter)}
               className={`px-3 py-1.5 text-sm rounded-lg font-medium transition-colors ${
                 statusFilter === filter
-                  ? 'bg-indigo-600 text-white dark:bg-indigo-500'
-                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-700 dark:text-slate-300 dark:hover:bg-slate-600'
+                  ? 'bg-gold text-white dark:bg-gold'
+                  : 'bg-slate-100 text-ink-secondary hover:bg-hover text-ink-secondary dark:hover:bg-slate-600'
               }`}
             >
               {t(`statusFilter.${filter}`)}
@@ -216,15 +216,15 @@ export function AssetQueueViewer({ sessionId }: AssetQueueViewerProps) {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-slate-200 dark:border-slate-700">
-                  <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('jobId')}</th>
-                  <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('type')}</th>
-                  <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('status')}</th>
-                  <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('provider')}</th>
-                  <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('attempts')}</th>
-                  <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('leaseOwner')}</th>
-                  <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('error')}</th>
-                  <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('actions')}</th>
+                <tr className="border-b border-line">
+                  <th className="text-left p-2 text-ink-muted">{t('jobId')}</th>
+                  <th className="text-left p-2 text-ink-muted">{t('type')}</th>
+                  <th className="text-left p-2 text-ink-muted">{t('status')}</th>
+                  <th className="text-left p-2 text-ink-muted">{t('provider')}</th>
+                  <th className="text-left p-2 text-ink-muted">{t('attempts')}</th>
+                  <th className="text-left p-2 text-ink-muted">{t('leaseOwner')}</th>
+                  <th className="text-left p-2 text-ink-muted">{t('error')}</th>
+                  <th className="text-left p-2 text-ink-muted">{t('actions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -232,7 +232,7 @@ export function AssetQueueViewer({ sessionId }: AssetQueueViewerProps) {
                   const isDeadLettered = job.dead_letter === true || (job.status === 'failed' && job.attempt_count >= job.max_attempts);
                   
                   return (
-                    <tr key={job.job_id} className="border-b border-slate-100 dark:border-slate-800">
+                    <tr key={job.job_id} className="border-b border-line/60">
                       <td className="p-2 font-mono text-xs" title={job.job_id}>
                         {truncateId(job.job_id)}
                       </td>
@@ -246,16 +246,16 @@ export function AssetQueueViewer({ sessionId }: AssetQueueViewerProps) {
                           {isDeadLettered ? 'dead_lettered' : job.status}
                         </span>
                       </td>
-                      <td className="p-2 text-xs text-slate-600 dark:text-slate-400">
+                      <td className="p-2 text-xs text-ink-secondary">
                         {job.provider_name || '-'}
                       </td>
-                      <td className="p-2 text-xs text-slate-600 dark:text-slate-400">
+                      <td className="p-2 text-xs text-ink-secondary">
                         {job.attempt_count}/{job.max_attempts}
                       </td>
-                      <td className="p-2 text-xs text-slate-600 dark:text-slate-400">
+                      <td className="p-2 text-xs text-ink-secondary">
                         {job.lease_owner || '-'}
                       </td>
-                      <td className="p-2 text-xs text-red-600 dark:text-red-400 max-w-[200px] truncate" title={job.error_message || undefined}>
+                      <td className="p-2 text-xs text-cinnabar max-w-[200px] truncate" title={job.error_message || undefined}>
                         {truncateError(job.error_message)}
                       </td>
                       <td className="p-2">
@@ -280,7 +280,7 @@ export function AssetQueueViewer({ sessionId }: AssetQueueViewerProps) {
                           )}
                           <button
                             onClick={() => handleViewDetails(job)}
-                            className="px-2 py-1 text-xs bg-slate-200 text-slate-700 rounded hover:bg-slate-300 dark:bg-slate-600 dark:text-slate-200 dark:hover:bg-slate-500"
+                            className="px-2 py-1 text-xs bg-subtle text-ink-secondary border border-line rounded hover:bg-hover hover:text-ink transition-colors"
                           >
                             {t('viewDetails')}
                           </button>

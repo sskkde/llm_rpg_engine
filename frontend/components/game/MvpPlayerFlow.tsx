@@ -89,12 +89,15 @@ export function MvpPlayerFlow({ onStarted }: MvpPlayerFlowProps) {
   };
 
   return (
-    <Card className="mb-6" data-testid="mvp-player-flow">
-      <h2 className="mb-3 text-lg font-semibold text-slate-900 dark:text-slate-100">
-        {t('publishedContentVersions')}
-      </h2>
+    <Card variant="elevated" padding="lg" className="mb-6" data-testid="mvp-player-flow">
+      <div className="flex items-center gap-2 mb-4">
+        <span className="w-1.5 h-1.5 rotate-45 bg-gold inline-block" aria-hidden="true" />
+        <h2 className="font-display text-xl font-semibold text-ink">
+          {t('publishedContentVersions')}
+        </h2>
+      </div>
       {isLoading ? (
-        <p role="status" data-testid="content-catalog-loading">
+        <p role="status" className="text-sm text-ink-secondary" data-testid="content-catalog-loading">
           {t('loadingContentCatalog')}
         </p>
       ) : null}
@@ -102,14 +105,16 @@ export function MvpPlayerFlow({ onStarted }: MvpPlayerFlowProps) {
         <ErrorMessage message={error} onRetry={retryLoadCatalog} data-testid="content-catalog-error" />
       ) : null}
       {!isLoading && !error && versions.length === 0 ? (
-        <p role="status" data-testid="content-catalog-empty">{t('noPublishedContent')}</p>
+        <p role="status" className="text-sm text-ink-muted" data-testid="content-catalog-empty">
+          {t('noPublishedContent')}
+        </p>
       ) : null}
       {!isLoading && versions.length > 0 ? (
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
           <div className="flex-1">
             <label
               htmlFor="mvp-published-version"
-              className="mb-1 block text-sm font-medium text-slate-700 dark:text-slate-300"
+              className="mb-1.5 block text-sm font-medium text-ink-secondary"
             >
               {t('selectContentVersion')}
             </label>
@@ -120,7 +125,7 @@ export function MvpPlayerFlow({ onStarted }: MvpPlayerFlowProps) {
               value={selectedVersionId}
               onChange={(event) => setSelectedVersionId(event.target.value)}
               disabled={isStarting}
-              className="min-h-[44px] w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+              className="min-h-[44px] w-full rounded-lg border border-line bg-subtle/60 px-3.5 py-2 text-ink focus:outline-none focus:ring-2 focus:ring-gold/50 focus:border-gold/60 transition-colors"
             >
               <option value="" disabled>{t('selectVersionPlaceholder')}</option>
               {catalog?.packages.map((pack) => (
@@ -139,6 +144,7 @@ export function MvpPlayerFlow({ onStarted }: MvpPlayerFlowProps) {
             onClick={() => void handleStart()}
             disabled={isStarting || !selected}
             data-testid="start-selected-version"
+            className="min-h-[44px]"
           >
             {isStarting ? t('startingSelectedVersion') : t('startSelectedVersion')}
           </Button>

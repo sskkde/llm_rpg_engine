@@ -1,10 +1,11 @@
 'use client';
 
-import React, {useCallback, useEffect, useState} from 'react';
-import {useTranslations} from 'next-intl';
-import {useRouter} from '@/i18n/navigation';
+import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { useRouter } from '@/i18n/navigation';
 import { ProtectedRoute } from '@/components/ui/ProtectedRoute';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
 import { Modal } from '@/components/ui/Modal';
 import { SaveSlotList } from '@/components/saves/SaveSlotList';
 import { CreateSaveForm } from '@/components/saves/CreateSaveForm';
@@ -70,58 +71,64 @@ function SavesContent() {
   const usedSlotNumbers = saves.map((s) => s.slot_number);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between mb-8">
-        <div>
-          <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100">
-            {t('yourSaves')}
-          </h1>
-          <p className="mt-1 text-slate-600 dark:text-slate-400">
-            {t('manageSaves')}
+    <div className="min-h-[calc(100vh-4rem)] bg-canvas ink-atmosphere">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between pb-6 mb-8 border-b border-line">
+          <div>
+            <h1 className="font-display text-3xl sm:text-4xl font-bold text-ink tracking-wide">
+              {t('yourSaves')}
+            </h1>
+            <p className="mt-2 text-sm sm:text-base text-ink-secondary">
+              {t('manageSaves')}
+            </p>
+          </div>
+          <Button onClick={() => setShowCreateForm(true)}>
+            {t('newSave')}
+          </Button>
+        </div>
+
+        {showCreateForm && (
+          <Card variant="elevated" padding="lg" className="mb-8">
+            <h2 className="font-display text-xl font-semibold text-ink mb-4">
+              {t('createNewSave')}
+            </h2>
+            <CreateSaveForm
+              onSubmit={handleCreateSave}
+              onCancel={() => setShowCreateForm(false)}
+              usedSlotNumbers={usedSlotNumbers}
+            />
+          </Card>
+        )}
+
+        <SaveSlotList
+          saves={saves}
+          isLoading={isLoading}
+          error={error}
+          onSelect={handleSelectSave}
+          onDelete={setDeleteTarget}
+          onRetry={fetchSaves}
+        />
+
+        <Modal
+          isOpen={!!deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          title={t('deleteSave')}
+        >
+          <p className="text-ink-secondary mb-6 leading-relaxed">
+            {t('deleteConfirmation', {
+              name: deleteTarget?.name || t('saveSlot', { slotNumber: deleteTarget?.slot_number || 0 }),
+            })}
           </p>
-        </div>
-        <Button onClick={() => setShowCreateForm(true)}>
-          {t('newSave')}
-        </Button>
+          <div className="flex flex-col-reverse sm:flex-row gap-3 sm:justify-end">
+            <Button variant="ghost" onClick={() => setDeleteTarget(null)} className="w-full sm:w-auto">
+              {t('cancel')}
+            </Button>
+            <Button variant="danger" onClick={handleDeleteSave} className="w-full sm:w-auto">
+              {t('delete')}
+            </Button>
+          </div>
+        </Modal>
       </div>
-
-      {showCreateForm && (
-        <div className="mb-8 p-6 bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
-          <h2 className="text-xl font-semibold mb-4">{t('createNewSave')}</h2>
-          <CreateSaveForm
-            onSubmit={handleCreateSave}
-            onCancel={() => setShowCreateForm(false)}
-            usedSlotNumbers={usedSlotNumbers}
-          />
-        </div>
-      )}
-
-      <SaveSlotList
-        saves={saves}
-        isLoading={isLoading}
-        error={error}
-        onSelect={handleSelectSave}
-        onDelete={setDeleteTarget}
-        onRetry={fetchSaves}
-      />
-
-      <Modal
-        isOpen={!!deleteTarget}
-        onClose={() => setDeleteTarget(null)}
-        title={t('deleteSave')}
-      >
-        <p className="text-slate-600 dark:text-slate-400 mb-4">
-          {t('deleteConfirmation', {name: deleteTarget?.name || t('saveSlot', {slotNumber: deleteTarget?.slot_number || 0})})}
-        </p>
-        <div className="flex flex-col-reverse sm:flex-row gap-3 sm:justify-end">
-          <Button variant="ghost" onClick={() => setDeleteTarget(null)} className="w-full sm:w-auto">
-            {t('cancel')}
-          </Button>
-          <Button variant="danger" onClick={handleDeleteSave} className="w-full sm:w-auto">
-            {t('delete')}
-          </Button>
-        </div>
-      </Modal>
     </div>
   );
 }

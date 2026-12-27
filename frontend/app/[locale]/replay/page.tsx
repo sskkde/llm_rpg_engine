@@ -58,46 +58,50 @@ function ReplayContent() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-      <h1 className="text-3xl font-bold text-slate-900 dark:text-slate-100 mb-8">
-        {t('replayTool')}
-      </h1>
-
-      {error && (
-        <ErrorMessage message={error} variant="card" onDismiss={() => setError(null)} />
-      )}
-
-      <Card className="p-6 mb-6">
-        <h2 className="text-xl font-semibold mb-4">{t('sessionInspector')}</h2>
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <Input
-            value={sessionId}
-            onChange={(e) => setSessionId(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={t('enterSessionId')}
-            className="flex-1"
-            disabled={isLoading}
-          />
-          <Button
-            onClick={() => handleLoadSession(sessionId.trim())}
-            disabled={!sessionId.trim() || isLoading}
-          >
-            {t('load')}
-          </Button>
+    <div className="min-h-[calc(100vh-4rem)] bg-canvas ink-atmosphere">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <div className="pb-6 mb-6 border-b border-line">
+          <h1 className="font-display text-3xl sm:text-4xl font-bold text-ink tracking-wide">
+            {t('replayTool')}
+          </h1>
         </div>
-      </Card>
 
-      {loadedSessionId && (
-        <ReplayControls sessionId={loadedSessionId} maxTurn={maxTurn} />
-      )}
+        {error && (
+          <ErrorMessage message={error} variant="card" className="mb-6" onDismiss={() => setError(null)} />
+        )}
 
-      {!loadedSessionId && !isLoading && (
-        <Card className="p-6">
-          <p className="text-slate-500 dark:text-slate-400">
-            {t('emptyState.noSession')}
-          </p>
+        <Card variant="elevated" className="p-6 mb-6">
+          <h2 className="font-display text-xl font-semibold text-ink mb-4">{t('sessionInspector')}</h2>
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <Input
+              value={sessionId}
+              onChange={(e) => setSessionId(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={t('enterSessionId')}
+              className="flex-1"
+              disabled={isLoading}
+            />
+            <Button
+              onClick={() => handleLoadSession(sessionId.trim())}
+              disabled={!sessionId.trim() || isLoading}
+            >
+              {t('load')}
+            </Button>
+          </div>
         </Card>
-      )}
+
+        {loadedSessionId && (
+          <ReplayControls sessionId={loadedSessionId} maxTurn={maxTurn} />
+        )}
+
+        {!loadedSessionId && !isLoading && (
+          <Card className="p-6">
+            <p className="text-ink-muted text-sm">
+              {t('emptyState.noSession')}
+            </p>
+          </Card>
+        )}
+      </div>
     </div>
   );
 }

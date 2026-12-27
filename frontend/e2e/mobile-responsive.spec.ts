@@ -130,7 +130,7 @@ test.describe('Mobile Saves Page', () => {
 
     await expect(page.locator('text=Mobile Test Save')).toBeVisible({timeout: 10000});
 
-    const saveCard = page.locator('.bg-white', {hasText: 'Mobile Test Save'}).first();
+    const saveCard = page.locator('[data-testid="save-slot-card"]', {hasText: 'Mobile Test Save'}).first();
     await assertMinTouchTarget(saveCard);
   });
 });

@@ -14,11 +14,11 @@ const CATEGORIES = [CATEGORY_ALL, 'consumable', 'equipment', 'quest_item', 'key_
 type CategoryFilter = typeof CATEGORIES[number];
 
 const RARITY_COLORS: Record<string, string> = {
-  common: 'bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300',
-  uncommon: 'bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300',
-  rare: 'bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300',
-  epic: 'bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300',
-  legendary: 'bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300',
+  common: 'bg-subtle text-ink-secondary border border-line',
+  uncommon: 'bg-jade/15 text-jade border border-jade/25',
+  rare: 'bg-mineral/15 text-mineral border border-mineral/25',
+  epic: 'bg-gold/15 text-gold border border-gold/30',
+  legendary: 'bg-cinnabar/15 text-cinnabar border border-cinnabar/30',
 };
 
 function getRarityColor(rarity: string): string {
@@ -75,51 +75,51 @@ export function InventoryPanel({ sessionId }: InventoryPanelProps) {
 
   if (isLoading) {
     return (
-      <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-4">
-        <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-3">
+      <div className="bg-surface rounded-2xl border border-line p-4">
+        <h3 className="text-xs font-medium uppercase tracking-wider text-ink-muted mb-3">
           {t('inventory')}
         </h3>
-        <p className="text-slate-400 dark:text-slate-500 text-sm">{t('loading')}</p>
+        <p className="text-ink-muted text-sm">{t('loading')}</p>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-4">
-        <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-3">
+      <div className="bg-surface rounded-2xl border border-cinnabar/30 p-4">
+        <h3 className="text-xs font-medium uppercase tracking-wider text-ink-muted mb-3">
           {t('inventory')}
         </h3>
-        <p className="text-red-500 dark:text-red-400 text-sm">{error}</p>
+        <p className="text-cinnabar text-sm">{error}</p>
       </div>
     );
   }
 
   return (
-    <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-4">
-      <h3 className="text-sm font-medium text-slate-500 dark:text-slate-400 mb-3">
+    <div className="bg-surface rounded-2xl border border-line p-4">
+      <h3 className="text-xs font-medium uppercase tracking-wider text-ink-muted mb-3">
         {t('inventory')}
       </h3>
 
       {stats && (
-        <div className="mb-3 pb-3 border-b border-slate-200 dark:border-slate-700">
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+        <div className="mb-3 pb-3 border-b border-line">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-secondary font-mono">
             <span>{t('inventoryTotalItems')}: {stats.total_items}</span>
             <span>{t('inventoryUniqueItems')}: {stats.unique_items}</span>
           </div>
         </div>
       )}
 
-      <div className="flex flex-wrap gap-1 mb-3">
+      <div className="flex flex-wrap gap-1.5 mb-3">
         {CATEGORIES.map((category) => (
           <button
             key={category}
             type="button"
             onClick={() => handleCategoryChange(category)}
-            className={`px-2 py-1 text-xs rounded transition-colors ${
+            className={`px-2.5 py-1 text-xs rounded-full border transition-colors cursor-pointer ${
               selectedCategory === category
-                ? 'bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300'
-                : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-600'
+                ? 'bg-gold/15 border-gold/35 text-gold font-medium'
+                : 'bg-subtle/60 border-line text-ink-secondary hover:text-ink hover:bg-hover'
             }`}
           >
             {t(`inventoryCategory_${category}`)}
@@ -128,42 +128,42 @@ export function InventoryPanel({ sessionId }: InventoryPanelProps) {
       </div>
 
       {items.length === 0 ? (
-        <p className="text-slate-400 dark:text-slate-500 text-sm">{t('inventoryEmpty')}</p>
+        <p className="text-ink-muted text-sm">{t('inventoryEmpty')}</p>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
           {items.map((item) => (
             <div key={item.id}>
               <button
                 type="button"
                 onClick={() => handleItemClick(item)}
-                className="w-full text-left p-2 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors"
+                className="w-full text-left p-2.5 rounded-xl border border-line bg-subtle/35 hover:border-gold/35 hover:bg-subtle/70 transition-colors cursor-pointer"
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className={`px-1.5 py-0.5 rounded text-xs font-medium ${getRarityColor(item.rarity)}`}>
+                    <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${getRarityColor(item.rarity)}`}>
                       {item.rarity}
                     </span>
-                    <span className="text-sm text-slate-900 dark:text-slate-100 truncate">
+                    <span className="text-sm text-ink truncate">
                       {item.name}
                     </span>
                   </div>
-                  <span className="text-xs text-slate-500 dark:text-slate-400 flex-shrink-0">
+                  <span className="text-xs font-mono text-ink-secondary flex-shrink-0">
                     x{item.quantity}
                   </span>
                 </div>
               </button>
 
               {selectedItem?.id === item.id && (
-                <div className="mt-1 p-2 bg-slate-50 dark:bg-slate-700/30 rounded border border-slate-200 dark:border-slate-700">
-                  <p className="text-xs text-slate-600 dark:text-slate-300 mb-2">
+                <div className="mt-1.5 p-3 bg-subtle/60 rounded-xl border border-line">
+                  <p className="text-xs text-ink-secondary leading-relaxed mb-2">
                     {item.description}
                   </p>
                   {item.effects && Object.keys(item.effects).length > 0 && (
-                    <div className="flex flex-wrap gap-1">
+                    <div className="flex flex-wrap gap-1.5">
                       {Object.entries(item.effects).map(([effect, value]) => (
                         <span
                           key={effect}
-                          className="px-1.5 py-0.5 bg-indigo-100 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 rounded text-xs"
+                          className="px-2 py-0.5 bg-gold/15 border border-gold/25 text-gold rounded-full text-xs font-mono"
                         >
                           {effect}: {value > 0 ? '+' : ''}{value}
                         </span>

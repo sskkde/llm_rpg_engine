@@ -197,13 +197,13 @@ export function PlotBeatEditor() {
   return (
     <div className="space-y-6">
       {error && (isCreating || editingId) && (
-        <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
+        <div className="bg-cinnabar/10 border border-cinnabar/30 rounded-lg p-4">
           <p className="text-red-800 dark:text-red-200">{error}</p>
         </div>
       )}
 
       <div className="flex justify-between items-center">
-        <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+        <h2 className="text-xl font-semibold text-ink">
           {t('plotBeats')}
         </h2>
         {!isCreating && !editingId && (
@@ -212,14 +212,14 @@ export function PlotBeatEditor() {
       </div>
 
       {(isCreating || editingId) && (
-        <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-6">
-          <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
+        <div className="bg-surface rounded-lg border border-line p-6">
+          <h3 className="text-lg font-semibold text-ink mb-4">
             {isCreating ? t('createPlotBeat') : t('editPlotBeat')}
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('logicalId')} *
               </label>
               <input
@@ -227,12 +227,12 @@ export function PlotBeatEditor() {
                 value={formData.logical_id}
                 onChange={(e) => setFormData(prev => ({ ...prev, logical_id: e.target.value }))}
                 disabled={!isCreating}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm disabled:opacity-50"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm disabled:opacity-50"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('worldId')} *
               </label>
               <input
@@ -240,42 +240,42 @@ export function PlotBeatEditor() {
                 value={formData.world_id}
                 onChange={(e) => setFormData(prev => ({ ...prev, world_id: e.target.value }))}
                 disabled={!isCreating}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm disabled:opacity-50"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm disabled:opacity-50"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('title')} *
               </label>
               <input
                 type="text"
                 value={formData.title}
                 onChange={(e) => setFormData(prev => ({ ...prev, title: e.target.value }))}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('priority')}
               </label>
               <input
                 type="number"
                 value={formData.priority}
                 onChange={(e) => setFormData(prev => ({ ...prev, priority: parseInt(e.target.value) || 0 }))}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('visibility')}
               </label>
               <select
                 value={formData.visibility}
                 onChange={(e) => setFormData(prev => ({ ...prev, visibility: e.target.value }))}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
               >
                 <option value="public">{t('visibilityPublic')}</option>
                 <option value="hidden">{t('visibilityHidden')}</option>
@@ -284,13 +284,13 @@ export function PlotBeatEditor() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('status')}
               </label>
               <select
                 value={formData.status}
                 onChange={(e) => setFormData(prev => ({ ...prev, status: e.target.value }))}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
               >
                 <option value="pending">{t('statusPending')}</option>
                 <option value="active">{t('statusActive')}</option>
@@ -299,31 +299,31 @@ export function PlotBeatEditor() {
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('conditions')} (JSON)
               </label>
               <textarea
                 value={formData.conditions}
                 onChange={(e) => setFormData(prev => ({ ...prev, conditions: e.target.value }))}
                 rows={4}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm font-mono"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm font-mono"
               />
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-xs text-ink-muted mt-1">
                 {t('conditionsHelp')}
               </p>
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+              <label className="block text-sm font-medium text-ink-secondary mb-1">
                 {t('effects')} (JSON)
               </label>
               <textarea
                 value={formData.effects}
                 onChange={(e) => setFormData(prev => ({ ...prev, effects: e.target.value }))}
                 rows={4}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm font-mono"
+                className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm font-mono"
               />
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              <p className="text-xs text-ink-muted mt-1">
                 {t('effectsHelp')}
               </p>
             </div>
@@ -338,24 +338,24 @@ export function PlotBeatEditor() {
         </div>
       )}
 
-      <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 overflow-hidden">
+      <div className="bg-surface rounded-lg border border-line overflow-hidden">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-slate-200 dark:border-slate-700">
-              <th className="text-left p-3 text-slate-500 dark:text-slate-400">{t('logicalId')}</th>
-              <th className="text-left p-3 text-slate-500 dark:text-slate-400">{t('title')}</th>
-              <th className="text-left p-3 text-slate-500 dark:text-slate-400">{t('priority')}</th>
-              <th className="text-left p-3 text-slate-500 dark:text-slate-400">{t('visibility')}</th>
-              <th className="text-left p-3 text-slate-500 dark:text-slate-400">{t('actions')}</th>
+            <tr className="border-b border-line">
+              <th className="text-left p-3 text-ink-muted">{t('logicalId')}</th>
+              <th className="text-left p-3 text-ink-muted">{t('title')}</th>
+              <th className="text-left p-3 text-ink-muted">{t('priority')}</th>
+              <th className="text-left p-3 text-ink-muted">{t('visibility')}</th>
+              <th className="text-left p-3 text-ink-muted">{t('actions')}</th>
             </tr>
           </thead>
           <tbody>
             {plotBeats.map((beat) => (
-              <tr key={beat.id} className="border-b border-slate-100 dark:border-slate-800">
-                <td className="p-3 text-slate-900 dark:text-slate-100">{beat.logical_id}</td>
-                <td className="p-3 text-slate-900 dark:text-slate-100">{beat.title}</td>
-                <td className="p-3 text-slate-900 dark:text-slate-100">{beat.priority}</td>
-                <td className="p-3 text-slate-900 dark:text-slate-100">{beat.visibility}</td>
+              <tr key={beat.id} className="border-b border-line/60">
+                <td className="p-3 text-ink">{beat.logical_id}</td>
+                <td className="p-3 text-ink">{beat.title}</td>
+                <td className="p-3 text-ink">{beat.priority}</td>
+                <td className="p-3 text-ink">{beat.visibility}</td>
                 <td className="p-3">
                   {deleteConfirmId === beat.id ? (
                     <div className="flex gap-2">
@@ -383,7 +383,7 @@ export function PlotBeatEditor() {
         </table>
 
         {plotBeats.length === 0 && (
-          <p className="text-center py-8 text-slate-500 dark:text-slate-400">{t('noPlotBeatsFound')}</p>
+          <p className="text-center py-8 text-ink-muted">{t('noPlotBeatsFound')}</p>
         )}
       </div>
     </div>

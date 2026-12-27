@@ -26,7 +26,7 @@ function formatJson(data: unknown): string {
 function JsonDisplay({ data, maxHeight = 300 }: { data: unknown; maxHeight?: number }) {
   return (
     <pre
-      className="text-xs bg-slate-50 dark:bg-slate-900 p-3 rounded overflow-auto font-mono"
+      className="text-xs bg-subtle/50 p-3 rounded overflow-auto font-mono"
       style={{ maxHeight }}
     >
       <code>{formatJson(data)}</code>
@@ -51,20 +51,20 @@ function MemoryTable({
 
   return (
     <div className="mt-3">
-      <h5 className="text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">{title}</h5>
+      <h5 className="text-sm font-medium text-ink-secondary mb-2">{title}</h5>
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
           <thead>
-            <tr className="border-b border-slate-200 dark:border-slate-700">
-              <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('memories')}</th>
-              <th className="text-left p-2 text-slate-500 dark:text-slate-400">Type</th>
-              <th className="text-left p-2 text-slate-500 dark:text-slate-400">Reason</th>
-              <th className="text-left p-2 text-slate-500 dark:text-slate-400">Score</th>
+            <tr className="border-b border-line">
+              <th className="text-left p-2 text-ink-muted">{t('memories')}</th>
+              <th className="text-left p-2 text-ink-muted">Type</th>
+              <th className="text-left p-2 text-ink-muted">Reason</th>
+              <th className="text-left p-2 text-ink-muted">Score</th>
             </tr>
           </thead>
           <tbody>
             {memories.map((m) => (
-              <tr key={m.memory_id} className="border-b border-slate-100 dark:border-slate-800">
+              <tr key={m.memory_id} className="border-b border-line/60">
                 <td className="p-2 truncate max-w-[150px]">{m.memory_id}</td>
                 <td className="p-2">{m.memory_type}</td>
                 <td className="p-2">{m.reason}</td>
@@ -124,7 +124,7 @@ export function PromptInspector({ sessionId }: PromptInspectorProps) {
       <Card className="p-6">
         <div className="flex flex-wrap gap-4 items-end">
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-sm font-medium text-ink-secondary mb-1">
               {t('startTurn')}
             </label>
             <input
@@ -132,11 +132,11 @@ export function PromptInspector({ sessionId }: PromptInspectorProps) {
               min={1}
               value={startTurn ?? ''}
               onChange={(e) => setStartTurn(e.target.value ? parseInt(e.target.value) : undefined)}
-              className="w-24 px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+              className="w-24 px-3 py-2 bg-surface border border-line rounded-lg text-sm"
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-sm font-medium text-ink-secondary mb-1">
               {t('endTurn')}
             </label>
             <input
@@ -144,7 +144,7 @@ export function PromptInspector({ sessionId }: PromptInspectorProps) {
               min={1}
               value={endTurn ?? ''}
               onChange={(e) => setEndTurn(e.target.value ? parseInt(e.target.value) : undefined)}
-              className="w-24 px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+              className="w-24 px-3 py-2 bg-surface border border-line rounded-lg text-sm"
             />
           </div>
           <Button onClick={loadData} disabled={!sessionId.trim()}>
@@ -160,7 +160,7 @@ export function PromptInspector({ sessionId }: PromptInspectorProps) {
       <Card className="p-4">
         <div className="flex flex-wrap gap-4 items-end">
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-sm font-medium text-ink-secondary mb-1">
               {t('startTurn')}
             </label>
             <input
@@ -168,11 +168,11 @@ export function PromptInspector({ sessionId }: PromptInspectorProps) {
               min={1}
               value={startTurn ?? ''}
               onChange={(e) => setStartTurn(e.target.value ? parseInt(e.target.value) : undefined)}
-              className="w-24 px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+              className="w-24 px-3 py-2 bg-surface border border-line rounded-lg text-sm"
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-sm font-medium text-ink-secondary mb-1">
               {t('endTurn')}
             </label>
             <input
@@ -180,7 +180,7 @@ export function PromptInspector({ sessionId }: PromptInspectorProps) {
               min={1}
               value={endTurn ?? ''}
               onChange={(e) => setEndTurn(e.target.value ? parseInt(e.target.value) : undefined)}
-              className="w-24 px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+              className="w-24 px-3 py-2 bg-surface border border-line rounded-lg text-sm"
             />
           </div>
           <Button onClick={loadData} disabled={isLoading}>
@@ -190,31 +190,31 @@ export function PromptInspector({ sessionId }: PromptInspectorProps) {
       </Card>
 
       <Card className="p-4">
-        <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
+        <h3 className="text-lg font-semibold text-ink mb-4">
           {t('llmCalls')} - {t('totalCost', { cost: data.aggregates.total_cost.toFixed(4) })}
         </h3>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
-          <div className="bg-slate-50 dark:bg-slate-900 rounded-lg p-3">
-            <p className="text-xs text-slate-500 dark:text-slate-400">{t('inputTokens')}</p>
-            <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+          <div className="bg-subtle/50 rounded-lg p-3">
+            <p className="text-xs text-ink-muted">{t('inputTokens')}</p>
+            <p className="text-lg font-semibold text-ink">
               {data.model_calls.reduce((sum, c) => sum + (c.input_tokens ?? 0), 0)}
             </p>
           </div>
-          <div className="bg-slate-50 dark:bg-slate-900 rounded-lg p-3">
-            <p className="text-xs text-slate-500 dark:text-slate-400">{t('outputTokens')}</p>
-            <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+          <div className="bg-subtle/50 rounded-lg p-3">
+            <p className="text-xs text-ink-muted">{t('outputTokens')}</p>
+            <p className="text-lg font-semibold text-ink">
               {data.model_calls.reduce((sum, c) => sum + (c.output_tokens ?? 0), 0)}
             </p>
           </div>
-          <div className="bg-slate-50 dark:bg-slate-900 rounded-lg p-3">
-            <p className="text-xs text-slate-500 dark:text-slate-400">{t('cost')}</p>
-            <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+          <div className="bg-subtle/50 rounded-lg p-3">
+            <p className="text-xs text-ink-muted">{t('cost')}</p>
+            <p className="text-lg font-semibold text-ink">
               ${data.aggregates.total_cost.toFixed(4)}
             </p>
           </div>
-          <div className="bg-slate-50 dark:bg-slate-900 rounded-lg p-3">
-            <p className="text-xs text-slate-500 dark:text-slate-400">{t('latency')}</p>
-            <p className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+          <div className="bg-subtle/50 rounded-lg p-3">
+            <p className="text-xs text-ink-muted">{t('latency')}</p>
+            <p className="text-lg font-semibold text-ink">
               {Math.round(data.aggregates.total_latency_ms / 1000)}s
             </p>
           </div>
@@ -225,14 +225,14 @@ export function PromptInspector({ sessionId }: PromptInspectorProps) {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-700">
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">Turn</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">Type</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">Model</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('tokens')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('cost')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('latency')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">Status</th>
+              <tr className="border-b border-line">
+                <th className="text-left p-2 text-ink-muted">Turn</th>
+                <th className="text-left p-2 text-ink-muted">Type</th>
+                <th className="text-left p-2 text-ink-muted">Model</th>
+                <th className="text-left p-2 text-ink-muted">{t('tokens')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('cost')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('latency')}</th>
+                <th className="text-left p-2 text-ink-muted">Status</th>
               </tr>
             </thead>
             <tbody>
@@ -250,7 +250,7 @@ export function PromptInspector({ sessionId }: PromptInspectorProps) {
             </tbody>
           </table>
           {data.model_calls.length === 0 && (
-            <p className="text-center py-4 text-slate-500 dark:text-slate-400">{t('noData')}</p>
+            <p className="text-center py-4 text-ink-muted">{t('noData')}</p>
           )}
         </div>
       </Card>
@@ -282,7 +282,7 @@ function ModelCallRow({
   return (
     <>
       <tr
-        className="border-b border-slate-100 dark:border-slate-800 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-700/50"
+        className="border-b border-line/60 cursor-pointer hover:bg-subtle/50"
         onClick={onToggle}
       >
         <td className="p-2">{call.turn_no}</td>
@@ -293,42 +293,42 @@ function ModelCallRow({
         <td className="p-2">{latency}</td>
         <td className="p-2">
           {call.success ? (
-            <span className="text-green-600 dark:text-green-400">{t('pass')}</span>
+            <span className="text-jade">{t('pass')}</span>
           ) : (
-            <span className="text-red-600 dark:text-red-400">{t('fail')}</span>
+            <span className="text-cinnabar">{t('fail')}</span>
           )}
         </td>
       </tr>
       {isExpanded && (
-        <tr className="border-b border-slate-200 dark:border-slate-700">
-          <td colSpan={7} className="p-4 bg-slate-50 dark:bg-slate-900/50">
+        <tr className="border-b border-line">
+          <td colSpan={7} className="p-4 bg-subtle/40">
             <div className="space-y-4">
               {proposals.length > 0 && (
                 <div>
-                  <h4 className="text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  <h4 className="text-sm font-medium text-ink-secondary mb-2">
                     Proposals
                   </h4>
                   {proposals.map((prop) => (
-                    <div key={prop.audit_id} className="mb-3 p-3 bg-white dark:bg-slate-800 rounded-lg">
+                    <div key={prop.audit_id} className="mb-3 p-3 bg-surface rounded-lg">
                       <div className="flex flex-wrap gap-2 mb-2">
-                        <span className="text-xs px-2 py-1 rounded bg-slate-100 dark:bg-slate-700">
+                        <span className="text-xs px-2 py-1 rounded bg-subtle">
                           {prop.proposal_type}
                         </span>
                         {prop.parse_success ? (
-                          <span className="text-xs px-2 py-1 rounded bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300">
+                          <span className="text-xs px-2 py-1 rounded bg-green-100 dark:bg-green-900 text-jade">
                             Parse OK
                           </span>
                         ) : (
-                          <span className="text-xs px-2 py-1 rounded bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300">
+                          <span className="text-xs px-2 py-1 rounded bg-red-100 dark:bg-red-900 text-cinnabar">
                             Parse Failed
                           </span>
                         )}
                         {prop.validation_passed ? (
-                          <span className="text-xs px-2 py-1 rounded bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300">
+                          <span className="text-xs px-2 py-1 rounded bg-green-100 dark:bg-green-900 text-jade">
                             Validation OK
                           </span>
                         ) : (
-                          <span className="text-xs px-2 py-1 rounded bg-red-100 dark:bg-red-900 text-red-700 dark:text-red-300">
+                          <span className="text-xs px-2 py-1 rounded bg-red-100 dark:bg-red-900 text-cinnabar">
                             Validation Failed
                           </span>
                         )}
@@ -338,23 +338,23 @@ function ModelCallRow({
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mb-2">
+                      <div className="text-xs text-ink-muted mb-2">
                         Tokens: {prop.input_tokens}+{prop.output_tokens} | Latency: {prop.latency_ms}ms
                         | Confidence: {prop.confidence.toFixed(2)}
                       </div>
                       {prop.raw_output_preview && (
                         <div>
-                          <h5 className="text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                          <h5 className="text-xs font-medium text-ink-secondary mb-1">
                             Raw Output Preview
                           </h5>
-                          <pre className="text-xs bg-slate-50 dark:bg-slate-900 p-2 rounded overflow-auto max-h-[150px] font-mono">
+                          <pre className="text-xs bg-subtle/50 p-2 rounded overflow-auto max-h-[150px] font-mono">
                             {prop.raw_output_preview}
                           </pre>
                         </div>
                       )}
                       {prop.parsed_proposal && (
                         <div className="mt-2">
-                          <h5 className="text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                          <h5 className="text-xs font-medium text-ink-secondary mb-1">
                             Parsed Proposal
                           </h5>
                           <JsonDisplay data={prop.parsed_proposal} maxHeight={200} />
@@ -363,7 +363,7 @@ function ModelCallRow({
                       {(prop.validation_errors.length > 0 || prop.validation_warnings.length > 0) && (
                         <div className="mt-2">
                           {prop.validation_errors.map((e, i) => (
-                            <p key={i} className="text-xs text-red-600 dark:text-red-400">
+                            <p key={i} className="text-xs text-cinnabar">
                               Error: {e}
                             </p>
                           ))}
@@ -381,19 +381,19 @@ function ModelCallRow({
 
               {contextBuilds.length > 0 && (
                 <div>
-                  <h4 className="text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  <h4 className="text-sm font-medium text-ink-secondary mb-2">
                     {t('memoryDecisions')}
                   </h4>
                   {contextBuilds.map((ctx) => (
-                    <div key={ctx.build_id} className="mb-3 p-3 bg-white dark:bg-slate-800 rounded-lg">
+                    <div key={ctx.build_id} className="mb-3 p-3 bg-surface rounded-lg">
                       <div className="flex flex-wrap gap-2 mb-2">
-                        <span className="text-xs px-2 py-1 rounded bg-slate-100 dark:bg-slate-700">
+                        <span className="text-xs px-2 py-1 rounded bg-subtle">
                           {ctx.perspective_type}: {ctx.perspective_id}
                         </span>
-                        <span className="text-xs px-2 py-1 rounded bg-slate-100 dark:bg-slate-700">
+                        <span className="text-xs px-2 py-1 rounded bg-subtle">
                           {ctx.included_count}/{ctx.excluded_count} memories
                         </span>
-                        <span className="text-xs px-2 py-1 rounded bg-slate-100 dark:bg-slate-700">
+                        <span className="text-xs px-2 py-1 rounded bg-subtle">
                           {ctx.context_token_count} tokens
                         </span>
                       </div>
@@ -410,17 +410,17 @@ function ModelCallRow({
 
               {validations.length > 0 && (
                 <div>
-                  <h4 className="text-sm font-medium text-slate-700 dark:text-slate-300 mb-2">
+                  <h4 className="text-sm font-medium text-ink-secondary mb-2">
                     {t('validationChecks')}
                   </h4>
                   {validations.map((val) => (
-                    <div key={val.validation_id} className="mb-3 p-3 bg-white dark:bg-slate-800 rounded-lg">
+                    <div key={val.validation_id} className="mb-3 p-3 bg-surface rounded-lg">
                       <div className="flex flex-wrap gap-2 mb-2">
-                        <span className="text-xs px-2 py-1 rounded bg-slate-100 dark:bg-slate-700">
+                        <span className="text-xs px-2 py-1 rounded bg-subtle">
                           {val.validation_target}
                         </span>
                         {val.overall_status === 'pass' ? (
-                          <span className="text-xs px-2 py-1 rounded bg-green-100 dark:bg-green-900 text-green-700 dark:text-green-300">
+                          <span className="text-xs px-2 py-1 rounded bg-green-100 dark:bg-green-900 text-jade">
                             {t('pass')}
                           </span>
                         ) : (
@@ -429,11 +429,11 @@ function ModelCallRow({
                           </span>
                         )}
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mb-2">
+                      <div className="text-xs text-ink-muted mb-2">
                         Errors: {val.error_count} | Warnings: {val.warning_count}
                       </div>
                       {val.errors.map((e, i) => (
-                        <p key={i} className="text-xs text-red-600 dark:text-red-400 mb-1">
+                        <p key={i} className="text-xs text-cinnabar mb-1">
                           {e}
                         </p>
                       ))}
@@ -448,7 +448,7 @@ function ModelCallRow({
               )}
 
               {proposals.length === 0 && contextBuilds.length === 0 && validations.length === 0 && (
-                <p className="text-sm text-slate-500 dark:text-slate-400">{t('noData')}</p>
+                <p className="text-sm text-ink-muted">{t('noData')}</p>
               )}
             </div>
           </td>

@@ -13,8 +13,8 @@ export function AssetFallback({ variant, message, onRetry }: AssetFallbackProps)
 
   if (variant === 'loading') {
     return (
-      <div className="flex items-center gap-2 text-sm text-slate-400">
-        <span className="inline-block w-4 h-4 border-2 border-slate-300 border-t-transparent rounded-full animate-spin" />
+      <div className="flex items-center gap-2 text-xs text-ink-secondary">
+        <span className="inline-block w-3.5 h-3.5 border-2 border-gold/70 border-t-transparent rounded-full animate-spin" />
         <span>{message || t('loading')}</span>
       </div>
     );
@@ -22,13 +22,12 @@ export function AssetFallback({ variant, message, onRetry }: AssetFallbackProps)
 
   if (variant === 'error') {
     return (
-      <div className="flex flex-col items-center gap-2 p-4 text-sm text-red-500">
-        <span>⚠️</span>
+      <div className="flex flex-col items-center gap-2 p-3 rounded-xl border border-cinnabar/25 bg-cinnabar/10 text-xs text-cinnabar">
         <span>{message || t('failed')}</span>
         {onRetry && (
           <button
             onClick={onRetry}
-            className="px-3 py-1 text-xs rounded bg-red-50 dark:bg-red-900/20 text-red-600 hover:bg-red-100 dark:hover:bg-red-900/40 transition-colors"
+            className="px-3 py-1 text-xs rounded-full border border-cinnabar/40 bg-cinnabar/10 text-cinnabar hover:bg-cinnabar/20 transition-colors cursor-pointer"
           >
             {t('retry')}
           </button>
@@ -38,7 +37,7 @@ export function AssetFallback({ variant, message, onRetry }: AssetFallbackProps)
   }
 
   return (
-    <div className="flex items-center gap-2 text-sm text-slate-400">
+    <div className="flex items-center gap-2 text-xs text-ink-muted">
       <span>{message || t('empty')}</span>
     </div>
   );

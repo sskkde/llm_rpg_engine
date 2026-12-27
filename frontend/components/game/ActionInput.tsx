@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import {useTranslations} from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/Button';
 
 interface ActionInputProps {
@@ -22,14 +22,17 @@ export function ActionInput({ onSubmit, isDisabled }: ActionInputProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-3 sm:flex-row sm:gap-3">
+    <form
+      onSubmit={handleSubmit}
+      className="flex flex-col gap-2 sm:flex-row sm:items-center p-2 rounded-2xl bg-surface border border-line-strong shadow-[var(--shadow-card)] focus-within:border-gold/60 focus-within:ring-2 focus-within:ring-gold/25 transition-all"
+    >
       <input
         type="text"
         value={action}
         onChange={(e) => setAction(e.target.value)}
         placeholder={t('whatDoYouDo')}
         disabled={isDisabled}
-        className="flex-1 min-h-[44px] px-4 py-3 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed"
+        className="flex-1 min-h-[44px] px-3.5 py-2.5 bg-transparent text-ink placeholder:text-ink-muted focus:outline-none disabled:opacity-50 disabled:cursor-not-allowed"
         data-testid="action-input"
       />
       <Button
@@ -37,7 +40,7 @@ export function ActionInput({ onSubmit, isDisabled }: ActionInputProps) {
         disabled={isDisabled || !action.trim()}
         isLoading={isDisabled}
         data-testid="action-submit"
-        className="w-full sm:w-auto"
+        className="w-full sm:w-auto min-h-[44px] sm:px-6"
       >
         {t('send')}
       </Button>

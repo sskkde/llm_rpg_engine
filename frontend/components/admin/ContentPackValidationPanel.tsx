@@ -109,7 +109,7 @@ export function ContentPackValidationPanel() {
             key={index}
             className={`p-3 rounded-lg text-sm ${
               issue.severity === 'error'
-                ? 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800'
+                ? 'bg-cinnabar/10 border border-cinnabar/30'
                 : 'bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800'
             }`}
           >
@@ -123,7 +123,7 @@ export function ContentPackValidationPanel() {
               </span>
               <span className={
                 issue.severity === 'error'
-                  ? 'text-red-700 dark:text-red-300'
+                  ? 'text-cinnabar'
                   : 'text-yellow-700 dark:text-yellow-300'
               }>
                 {issue.message}
@@ -131,7 +131,7 @@ export function ContentPackValidationPanel() {
             </div>
             <div className={`text-xs mt-1 ${
               issue.severity === 'error'
-                ? 'text-red-600 dark:text-red-400'
+                ? 'text-cinnabar'
                 : 'text-yellow-600 dark:text-yellow-400'
             }`}>
               {t('path')}: {issue.path} | {t('code')}: {issue.code}
@@ -146,8 +146,8 @@ export function ContentPackValidationPanel() {
     return (
       <div className={`mt-4 p-4 rounded-lg ${
         result.success
-          ? 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800'
-          : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800'
+          ? 'bg-jade/10 border border-jade/30'
+          : 'bg-cinnabar/10 border border-cinnabar/30'
       }`}>
         <h4 className={`font-semibold mb-2 ${
           result.success
@@ -158,24 +158,24 @@ export function ContentPackValidationPanel() {
         </h4>
 
         {result.pack_id && (
-          <p className="text-sm text-slate-700 dark:text-slate-300">
+          <p className="text-sm text-ink-secondary">
             {t('packId')}: {result.pack_id}
           </p>
         )}
         {result.pack_name && (
-          <p className="text-sm text-slate-700 dark:text-slate-300">
+          <p className="text-sm text-ink-secondary">
             {t('packName')}: {result.pack_name}
           </p>
         )}
 
         <div className="mt-2 text-sm">
-          <p className="text-slate-700 dark:text-slate-300">
+          <p className="text-ink-secondary">
             {t('importedCount')}: {result.imported_count}
           </p>
-          <p className="text-slate-700 dark:text-slate-300">
+          <p className="text-ink-secondary">
             {t('factionsImported')}: {result.factions_imported}
           </p>
-          <p className="text-slate-700 dark:text-slate-300">
+          <p className="text-ink-secondary">
             {t('plotBeatsImported')}: {result.plot_beats_imported}
           </p>
         </div>
@@ -183,7 +183,7 @@ export function ContentPackValidationPanel() {
         {result.errors.length > 0 && (
           <div className="mt-3">
             <p className="font-medium text-red-800 dark:text-red-200">{t('errors')}:</p>
-            <ul className="list-disc list-inside text-sm text-red-700 dark:text-red-300">
+            <ul className="list-disc list-inside text-sm text-cinnabar">
               {result.errors.map((err, i) => (
                 <li key={i}>{err}</li>
               ))}
@@ -207,14 +207,14 @@ export function ContentPackValidationPanel() {
 
   return (
     <div className="space-y-6">
-      <h2 className="text-xl font-semibold text-slate-900 dark:text-slate-100">
+      <h2 className="text-xl font-semibold text-ink">
         {t('contentPackValidation')}
       </h2>
 
-      <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-6">
+      <div className="bg-surface rounded-lg border border-line p-6">
         <div className="space-y-4">
           <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+            <label className="block text-sm font-medium text-ink-secondary mb-1">
               {t('contentPackPath')}
             </label>
             <input
@@ -222,15 +222,15 @@ export function ContentPackValidationPanel() {
               value={path}
               onChange={(e) => setPath(e.target.value)}
               placeholder="content_packs/qinglan_xianxia"
-              className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-600 rounded-lg text-sm"
+              className="w-full px-3 py-2 bg-surface border border-line rounded-lg text-sm"
             />
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+            <p className="text-xs text-ink-muted mt-1">
               {t('contentPackPathHelp')}
             </p>
           </div>
 
           {error && (
-            <div className="bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-lg p-4">
+            <div className="bg-cinnabar/10 border border-cinnabar/30 rounded-lg p-4">
               <p className="text-red-800 dark:text-red-200">{error}</p>
             </div>
           )}
@@ -259,8 +259,8 @@ export function ContentPackValidationPanel() {
         {validationResult && (
           <div className={`mt-4 p-4 rounded-lg ${
             validationResult.is_valid
-              ? 'bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800'
-              : 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800'
+              ? 'bg-jade/10 border border-jade/30'
+              : 'bg-cinnabar/10 border border-cinnabar/30'
           }`}>
             <h4 className={`font-semibold mb-2 ${
               validationResult.is_valid
@@ -271,12 +271,12 @@ export function ContentPackValidationPanel() {
             </h4>
 
             {validationResult.pack_id && (
-              <p className="text-sm text-slate-700 dark:text-slate-300">
+              <p className="text-sm text-ink-secondary">
                 {t('packId')}: {validationResult.pack_id}
               </p>
             )}
             {validationResult.pack_name && (
-              <p className="text-sm text-slate-700 dark:text-slate-300">
+              <p className="text-sm text-ink-secondary">
                 {t('packName')}: {validationResult.pack_name}
               </p>
             )}
@@ -290,11 +290,11 @@ export function ContentPackValidationPanel() {
 
       {showImportConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-white dark:bg-slate-800 rounded-lg p-6 max-w-md w-full mx-4">
-            <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100 mb-4">
+          <div className="bg-surface rounded-lg p-6 max-w-md w-full mx-4">
+            <h3 className="text-lg font-semibold text-ink mb-4">
               {t('confirmImport')}
             </h3>
-            <p className="text-slate-700 dark:text-slate-300 mb-4">
+            <p className="text-ink-secondary mb-4">
               {t('confirmImportMessage', { path })}
             </p>
             <div className="flex justify-end gap-2">

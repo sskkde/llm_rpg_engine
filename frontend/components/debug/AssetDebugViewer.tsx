@@ -96,24 +96,24 @@ export function AssetDebugViewer({ sessionId }: AssetDebugViewerProps) {
   return (
     <div className="space-y-4">
       <Card className="p-4">
-        <h3 className="text-lg font-semibold mb-4 text-slate-800 dark:text-slate-200">
+        <h3 className="text-lg font-semibold mb-4 text-ink">
           {t('assets')} ({assets.length})
         </h3>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-700">
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('assetId')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('type')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('status')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('provider')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('error')}</th>
-                <th className="text-left p-2 text-slate-500 dark:text-slate-400">{t('created')}</th>
+              <tr className="border-b border-line">
+                <th className="text-left p-2 text-ink-muted">{t('assetId')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('type')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('status')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('provider')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('error')}</th>
+                <th className="text-left p-2 text-ink-muted">{t('created')}</th>
               </tr>
             </thead>
             <tbody>
               {assets.map((asset) => (
-                <tr key={asset.asset_id} className="border-b border-slate-100 dark:border-slate-800">
+                <tr key={asset.asset_id} className="border-b border-line/60">
                   <td className="p-2 font-mono text-xs">{asset.asset_id}</td>
                   <td className="p-2">
                     <span className={`inline-block px-2 py-0.5 rounded text-xs font-medium ${
@@ -129,14 +129,14 @@ export function AssetDebugViewer({ sessionId }: AssetDebugViewerProps) {
                       asset.generation_status === 'completed' ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300' :
                       asset.generation_status === 'failed' ? 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300' :
                       asset.generation_status === 'processing' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300' :
-                      'bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-300'
+                      'bg-slate-100 text-ink-secondary bg-subtle text-ink-secondary'
                     }`}>
                       {asset.generation_status}
                     </span>
                   </td>
-                  <td className="p-2 text-xs text-slate-600 dark:text-slate-400">{asset.provider || '-'}</td>
-                  <td className="p-2 text-xs text-red-600 dark:text-red-400 max-w-[200px] truncate">{asset.error_message || '-'}</td>
-                  <td className="p-2 text-xs text-slate-500">{new Date(asset.created_at).toLocaleString()}</td>
+                  <td className="p-2 text-xs text-ink-secondary">{asset.provider || '-'}</td>
+                  <td className="p-2 text-xs text-cinnabar max-w-[200px] truncate">{asset.error_message || '-'}</td>
+                  <td className="p-2 text-xs text-ink-muted">{new Date(asset.created_at).toLocaleString()}</td>
                 </tr>
               ))}
             </tbody>

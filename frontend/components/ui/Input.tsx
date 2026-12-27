@@ -15,7 +15,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
     return (
       <div className="w-full">
         {label && (
-          <label htmlFor={inputId} className="block text-sm font-medium text-slate-700 dark:text-slate-300 mb-1">
+          <label htmlFor={inputId} className="block text-sm font-medium text-ink-secondary mb-1.5">
             {label}
           </label>
         )}
@@ -23,27 +23,27 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
           id={inputId}
           ref={ref}
           className={`
-            w-full px-3 py-2 
-            bg-white dark:bg-slate-800 
-            border rounded-lg 
-            text-slate-900 dark:text-slate-100
-            placeholder-slate-400 dark:placeholder-slate-500
-            focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent
+            w-full px-3.5 py-2.5
+            bg-subtle/60
+            border rounded-lg
+            text-ink
+            placeholder:text-ink-muted
+            focus:outline-none focus:ring-2 focus:ring-gold/50 focus:border-gold/60
             transition-colors duration-200
-            ${error 
-              ? 'border-red-500 focus:ring-red-500' 
-              : 'border-slate-300 dark:border-slate-600 hover:border-slate-400 dark:hover:border-slate-500'
+            ${error
+              ? 'border-cinnabar focus:ring-cinnabar/50'
+              : 'border-line hover:border-line-strong'
             }
-            disabled:bg-slate-100 dark:disabled:bg-slate-900 disabled:cursor-not-allowed
+            disabled:opacity-60 disabled:cursor-not-allowed
             ${className}
           `}
           {...props}
         />
         {error && (
-          <p className="mt-1 text-sm text-red-600 dark:text-red-400">{error}</p>
+          <p className="mt-1.5 text-sm text-cinnabar">{error}</p>
         )}
         {helperText && !error && (
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">{helperText}</p>
+          <p className="mt-1.5 text-xs text-ink-muted">{helperText}</p>
         )}
       </div>
     );

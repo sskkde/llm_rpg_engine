@@ -116,7 +116,7 @@ export function TimelineViewer({ sessionId }: TimelineViewerProps) {
     return (
       <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+          <h3 className="text-lg font-semibold text-ink">
             {t('turn', { turnIndex: selectedTurn.turn_no })}
           </h3>
           <Button variant="ghost" onClick={handleBackToList}>
@@ -129,51 +129,51 @@ export function TimelineViewer({ sessionId }: TimelineViewerProps) {
         <Card className="p-4">
           <div className="space-y-4">
             <div>
-              <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-sm font-medium text-ink-muted">
                 {t('timestamp')}:
               </span>
-              <span className="ml-2 text-sm text-slate-700 dark:text-slate-300">
+              <span className="ml-2 text-sm text-ink-secondary">
                 {selectedTurn.timestamp}
               </span>
             </div>
 
             <div>
-              <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-sm font-medium text-ink-muted">
                 {t('eventType')}:
               </span>
-              <span className="ml-2 text-sm text-slate-700 dark:text-slate-300">
+              <span className="ml-2 text-sm text-ink-secondary">
                 {selectedTurn.event_type}
               </span>
             </div>
 
             {selectedTurn.player_action && (
               <div>
-                <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                <span className="text-sm font-medium text-ink-muted">
                   {t('playerAction')}:
                 </span>
-                <p className="mt-1 text-sm text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 p-2 rounded">
+                <p className="mt-1 text-sm text-ink-secondary bg-subtle/60 p-2 rounded">
                   {selectedTurn.player_action}
                 </p>
               </div>
             )}
 
             <div>
-              <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-sm font-medium text-ink-muted">
                 {t('narration')}:
               </span>
-              <p className="mt-1 text-sm text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 p-2 rounded whitespace-pre-wrap">
+              <p className="mt-1 text-sm text-ink-secondary bg-subtle/60 p-2 rounded whitespace-pre-wrap">
                 {selectedTurn.narration}
               </p>
             </div>
 
             {selectedTurn.npc_actions.length > 0 && (
               <div>
-                <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                <span className="text-sm font-medium text-ink-muted">
                   {t('npcActions')}:
                 </span>
                 <ul className="mt-1 space-y-1">
                   {selectedTurn.npc_actions.map((action, idx) => (
-                    <li key={idx} className="text-sm text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 p-2 rounded">
+                    <li key={idx} className="text-sm text-ink-secondary bg-subtle/60 p-2 rounded">
                       {action}
                     </li>
                   ))}
@@ -182,20 +182,20 @@ export function TimelineViewer({ sessionId }: TimelineViewerProps) {
             )}
 
             <div>
-              <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+              <span className="text-sm font-medium text-ink-muted">
                 {t('eventsCommitted')}:
               </span>
-              <span className="ml-2 text-sm text-slate-700 dark:text-slate-300">
+              <span className="ml-2 text-sm text-ink-secondary">
                 {selectedTurn.events_committed}
               </span>
             </div>
 
             {selectedTurn.world_time && (
               <div>
-                <span className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                <span className="text-sm font-medium text-ink-muted">
                   {t('worldTime')}:
                 </span>
-                <div className="mt-1 text-sm text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800 p-2 rounded">
+                <div className="mt-1 text-sm text-ink-secondary bg-subtle/60 p-2 rounded">
                   {selectedTurn.world_time.calendar && <span>{selectedTurn.world_time.calendar} </span>}
                   {selectedTurn.world_time.season && <span>{selectedTurn.world_time.season} </span>}
                   {selectedTurn.world_time.day !== undefined && <span>Day {selectedTurn.world_time.day} </span>}
@@ -241,7 +241,7 @@ export function TimelineViewer({ sessionId }: TimelineViewerProps) {
 
       {timeline && (
         <>
-          <div className="text-sm text-slate-500 dark:text-slate-400">
+          <div className="text-sm text-ink-muted">
             {t('totalTurns', { count: timeline.total_turns })}
           </div>
 
@@ -251,35 +251,35 @@ export function TimelineViewer({ sessionId }: TimelineViewerProps) {
                 key={turn.turn_no}
                 onClick={() => handleTurnClick(turn)}
                 disabled={isLoadingTurn}
-                className="w-full text-left bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-4 hover:border-indigo-300 dark:hover:border-indigo-600 transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+                className="w-full text-left bg-surface border border-line rounded-lg p-4 hover:border-gold/40 dark:hover:border-indigo-600 transition-colors focus:outline-none focus:ring-2 focus:ring-gold/50 disabled:opacity-50"
               >
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-2">
-                    <div className="w-8 h-8 rounded-full bg-indigo-100 dark:bg-indigo-900/30 flex items-center justify-center text-sm font-medium text-indigo-600 dark:text-indigo-400">
+                    <div className="w-8 h-8 rounded-full bg-gold/15 flex items-center justify-center text-sm font-medium text-gold">
                       {turn.turn_no}
                     </div>
                     <div>
-                      <p className="text-sm font-medium text-slate-900 dark:text-slate-100">
+                      <p className="text-sm font-medium text-ink">
                         {t('turn', { turnIndex: turn.turn_no })}
                       </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                      <p className="text-xs text-ink-muted">
                         {turn.timestamp}
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs px-2 py-1 bg-slate-100 dark:bg-slate-700 rounded text-slate-600 dark:text-slate-400">
+                  <span className="text-xs px-2 py-1 bg-subtle rounded text-ink-secondary">
                     {turn.event_type}
                   </span>
                 </div>
 
                 {turn.npc_actions && turn.npc_actions.length > 0 && (
-                  <div className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+                  <div className="mt-2 text-xs text-ink-muted">
                     {t('npcActions')}: {turn.npc_actions.join(', ')}
                   </div>
                 )}
 
                 {turn.narration_excerpt && (
-                  <p className="mt-2 text-sm text-slate-600 dark:text-slate-400 line-clamp-2">
+                  <p className="mt-2 text-sm text-ink-secondary line-clamp-2">
                     {turn.narration_excerpt}
                   </p>
                 )}
@@ -299,7 +299,7 @@ export function TimelineViewer({ sessionId }: TimelineViewerProps) {
             >
               {t('previous')}
             </Button>
-            <span className="text-sm text-slate-500 dark:text-slate-400">
+            <span className="text-sm text-ink-muted">
               {t('showingTurns', { start: offset + 1, end: offset + timeline.turns.length })}
             </span>
             <Button

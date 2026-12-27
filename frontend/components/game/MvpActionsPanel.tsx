@@ -6,6 +6,7 @@ import { getPlayerCurrentLocation, getSessionActionAffordances } from '@/lib/api
 import type { PlayerLocationNPC, SessionActionAffordances, StructuredPlayerAction } from '@/types/api';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
+import { Badge } from '@/components/ui/Badge';
 
 interface MvpActionsPanelProps {
   sessionId: string;
@@ -33,6 +34,11 @@ function retainAllowedSelection<T>(
   const first = options[0];
   return first ? getId(first) : '';
 }
+
+const selectClass =
+  'min-h-[44px] w-full rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink focus:outline-none focus:ring-2 focus:ring-gold/50 focus:border-gold/60 disabled:opacity-50 transition-colors';
+const tileClass =
+  'flex flex-col justify-between gap-2.5 rounded-xl border border-line bg-subtle/45 p-3.5 hover:border-gold/35 transition-colors';
 
 export function MvpActionsPanel({ sessionId, isDisabled, refreshToken, onSubmit }: MvpActionsPanelProps) {
   const t = useTranslations('Game');
@@ -156,27 +162,47 @@ export function MvpActionsPanel({ sessionId, isDisabled, refreshToken, onSubmit 
   const disabled = isDisabled || isLoading || !affordances?.enabled || Boolean(affordances?.outcome);
 
   return (
-    <Card data-testid="mvp-actions-panel" className="space-y-3">
-      <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-        {t('structuredActionsTitle')}
-      </h2>
-      {isLoading ? <p role="status">{t('structuredActionsLoading')}</p> : null}
-      {error ? <p role="alert" data-testid="structured-actions-error" className="text-sm text-red-600">{error}</p> : null}
-      {!isLoading && affordances && !affordances.enabled ? (
-        <p role="status" data-testid="structured-actions-unavailable">{t('structuredActionsUnavailable')}</p>
+    <Card data-testid="mvp-actions-panel" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className="w-1.5 h-1.5 rotate-45 bg-gold inline-block" aria-hidden="true" />
+          <h2 className="font-display text-base font-semibold text-ink">
+            {t('structuredActionsTitle')}
+          </h2>
+        </div>
+        {affordances?.location?.name && (
+          <Badge variant="neutral" size="sm">
+            {affordances.location.name}
+          </Badge>
+        )}
+      </div>
+
+      {isLoading ? (
+        <p role="status" className="text-sm text-ink-muted">{t('structuredActionsLoading')}</p>
       ) : null}
+      {error ? (
+        <p role="alert" data-testid="structured-actions-error" className="text-sm text-cinnabar">{error}</p>
+      ) : null}
+      {!isLoading && affordances && !affordances.enabled ? (
+        <p role="status" data-testid="structured-actions-unavailable" className="text-sm text-ink-muted">
+          {t('structuredActionsUnavailable')}
+        </p>
+      ) : null}
+
       {!isLoading && affordances?.enabled ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {selectedInteraction ? (
-            <div className="flex flex-col gap-2">
-              <label htmlFor="mvp-action-interaction" className="text-sm font-medium">{t('inspectInteraction')}</label>
+            <div className={tileClass}>
+              <label htmlFor="mvp-action-interaction" className="text-xs font-medium text-ink-secondary">
+                {t('inspectInteraction')}
+              </label>
               <select
                 id="mvp-action-interaction"
                 data-testid="inspect-interaction-select"
                 value={selectedInteraction.id}
                 onChange={(event) => setInteractionId(event.target.value)}
                 disabled={disabled}
-                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-800"
+                className={selectClass}
               >
                 {affordances.interactions.map((interaction) => (
                   <option key={interaction.id} value={interaction.id}>{interaction.name}</option>
@@ -185,6 +211,7 @@ export function MvpActionsPanel({ sessionId, isDisabled, refreshToken, onSubmit 
               <Button
                 type="button"
                 variant="outline"
+                size="sm"
                 disabled={disabled}
                 data-testid="inspect-interaction-submit"
                 onClick={() => onSubmit(t('structuredInspectAction', { name: selectedInteraction.name }), {
@@ -198,15 +225,17 @@ export function MvpActionsPanel({ sessionId, isDisabled, refreshToken, onSubmit 
           ) : null}
 
           {selectedDestination ? (
-            <div className="flex flex-col gap-2">
-              <label htmlFor="mvp-action-destination" className="text-sm font-medium">{t('moveDestination')}</label>
+            <div className={tileClass}>
+              <label htmlFor="mvp-action-destination" className="text-xs font-medium text-ink-secondary">
+                {t('moveDestination')}
+              </label>
               <select
                 id="mvp-action-destination"
                 data-testid="move-destination-select"
                 value={selectedDestination.location_id}
                 onChange={(event) => setDestinationId(event.target.value)}
                 disabled={disabled}
-                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-800"
+                className={selectClass}
               >
                 {affordances.move_destinations.map((destination) => (
                   <option key={destination.location_id} value={destination.location_id}>
@@ -217,6 +246,7 @@ export function MvpActionsPanel({ sessionId, isDisabled, refreshToken, onSubmit 
               <Button
                 type="button"
                 variant="outline"
+                size="sm"
                 disabled={disabled}
                 data-testid="move-submit"
                 onClick={() => onSubmit(t('structuredMoveAction', { name: selectedDestination.name }), {
@@ -230,31 +260,36 @@ export function MvpActionsPanel({ sessionId, isDisabled, refreshToken, onSubmit 
           ) : null}
 
           {selectedNpc && selectedLore ? (
-            <div className="flex flex-col gap-2">
-              <label htmlFor="mvp-action-npc" className="text-sm font-medium">{t('talkWithEvidence')}</label>
-              <select
-                id="mvp-action-npc"
-                data-testid="talk-npc-select"
-                value={selectedNpc.npc_id}
-                onChange={(event) => setNpcId(event.target.value)}
-                disabled={disabled}
-                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-800"
-              >
-                {npcs.map((npc) => <option key={npc.npc_id} value={npc.npc_id}>{npc.name}</option>)}
-              </select>
-              <select
-                aria-label={t('selectKnownLore')}
-                data-testid="talk-lore-select"
-                value={selectedLore.id}
-                onChange={(event) => setLoreId(event.target.value)}
-                disabled={disabled}
-                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-800"
-              >
-                {affordances.known_lore.map((lore) => <option key={lore.id} value={lore.id}>{lore.name}</option>)}
-              </select>
+            <div className={`${tileClass} sm:col-span-2`}>
+              <label htmlFor="mvp-action-npc" className="text-xs font-medium text-ink-secondary">
+                {t('talkWithEvidence')}
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <select
+                  id="mvp-action-npc"
+                  data-testid="talk-npc-select"
+                  value={selectedNpc.npc_id}
+                  onChange={(event) => setNpcId(event.target.value)}
+                  disabled={disabled}
+                  className={selectClass}
+                >
+                  {npcs.map((npc) => <option key={npc.npc_id} value={npc.npc_id}>{npc.name}</option>)}
+                </select>
+                <select
+                  aria-label={t('selectKnownLore')}
+                  data-testid="talk-lore-select"
+                  value={selectedLore.id}
+                  onChange={(event) => setLoreId(event.target.value)}
+                  disabled={disabled}
+                  className={selectClass}
+                >
+                  {affordances.known_lore.map((lore) => <option key={lore.id} value={lore.id}>{lore.name}</option>)}
+                </select>
+              </div>
               <Button
                 type="button"
                 variant="outline"
+                size="sm"
                 disabled={disabled || !selectedNpc.session_npc_id}
                 data-testid="talk-with-evidence-submit"
                 onClick={() => selectedNpc.session_npc_id && onSubmit(t('structuredTalkAction', { npc: selectedNpc.name, lore: selectedLore.name }), {
@@ -268,21 +303,24 @@ export function MvpActionsPanel({ sessionId, isDisabled, refreshToken, onSubmit 
           ) : null}
 
           {selectedTakeItem ? (
-            <div className="flex flex-col gap-2">
-              <label htmlFor="mvp-action-take-item" className="text-sm font-medium">{t('takeItemAction')}</label>
+            <div className={tileClass}>
+              <label htmlFor="mvp-action-take-item" className="text-xs font-medium text-ink-secondary">
+                {t('takeItemAction')}
+              </label>
               <select
                 id="mvp-action-take-item"
                 data-testid="take-item-select"
                 value={selectedTakeItem.id}
                 onChange={(event) => setTakeItemId(event.target.value)}
                 disabled={disabled}
-                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-800"
+                className={selectClass}
               >
                 {takeItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
               <Button
                 type="button"
                 variant="outline"
+                size="sm"
                 disabled={disabled}
                 data-testid="take-item-submit"
                 onClick={() => onSubmit(t('structuredTakeAction', { name: selectedTakeItem.name }), {
@@ -296,21 +334,24 @@ export function MvpActionsPanel({ sessionId, isDisabled, refreshToken, onSubmit 
           ) : null}
 
           {selectedUseItem ? (
-            <div className="flex flex-col gap-2">
-              <label htmlFor="mvp-action-use-item" className="text-sm font-medium">{t('useItemAction')}</label>
+            <div className={tileClass}>
+              <label htmlFor="mvp-action-use-item" className="text-xs font-medium text-ink-secondary">
+                {t('useItemAction')}
+              </label>
               <select
                 id="mvp-action-use-item"
                 data-testid="use-item-select"
                 value={selectedUseItem.id}
                 onChange={(event) => setUseItemId(event.target.value)}
                 disabled={disabled}
-                className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-800"
+                className={selectClass}
               >
                 {usableItems.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
               <Button
                 type="button"
                 variant="outline"
+                size="sm"
                 disabled={disabled}
                 data-testid="use-item-submit"
                 onClick={() => onSubmit(t('structuredUseAction', { name: selectedUseItem.name }), {
@@ -323,8 +364,10 @@ export function MvpActionsPanel({ sessionId, isDisabled, refreshToken, onSubmit 
             </div>
           ) : null}
 
-          <div className="flex flex-col gap-2">
-            <label htmlFor="mvp-action-wait" className="text-sm font-medium">{t('waitAction')}</label>
+          <div className={tileClass}>
+            <label htmlFor="mvp-action-wait" className="text-xs font-medium text-ink-secondary">
+              {t('waitAction')}
+            </label>
             <input
               id="mvp-action-wait"
               data-testid="wait-duration-input"
@@ -335,11 +378,12 @@ export function MvpActionsPanel({ sessionId, isDisabled, refreshToken, onSubmit 
               value={waitMinutes}
               onChange={(event) => setWaitMinutes(Number(event.target.value))}
               disabled={disabled}
-              className="min-h-[44px] rounded-lg border border-slate-300 bg-white px-3 py-2 dark:border-slate-600 dark:bg-slate-800"
+              className={selectClass}
             />
             <Button
               type="button"
               variant="outline"
+              size="sm"
               disabled={disabled || !Number.isInteger(waitMinutes) || waitMinutes < 1 || waitMinutes > 60}
               data-testid="wait-submit"
               onClick={() => onSubmit(t('structuredWaitAction', { minutes: waitMinutes }), {

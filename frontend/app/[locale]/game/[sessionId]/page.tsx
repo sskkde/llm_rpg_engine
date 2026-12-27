@@ -19,7 +19,6 @@ import { InventoryPanel } from '@/components/game/InventoryPanel';
 import { ConnectionStatus } from '@/components/game/ConnectionStatus';
 import { TurnErrorPanel } from '@/components/game/TurnErrorPanel';
 
-import { QuestJournalEntryPoint } from '@/components/game/QuestJournalEntryPoint';
 import { QuestJournalPanel } from '@/components/game/QuestJournalPanel';
 import { RelationshipPanel } from '@/components/game/RelationshipPanel';
 import { SceneBackground } from '@/components/assets/SceneBackground';
@@ -50,6 +49,38 @@ function readableError(error: unknown, fallback: string): string {
     if (typeof detail === 'string' && detail) return detail;
   }
   return fallback;
+}
+
+const DESKTOP_MEDIA_QUERY = '(min-width: 1024px)';
+
+/**
+ * Resolves the desktop breakpoint on the client so only one responsive panel
+ * tree is mounted at a time. Returns null until the breakpoint is known so
+ * neither tree can mount and fetch during the first render.
+ */
+function useIsDesktop(): boolean | null {
+  const [isDesktop, setIsDesktop] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      setIsDesktop(false);
+      return;
+    }
+
+    const mediaQuery = window.matchMedia(DESKTOP_MEDIA_QUERY);
+    const update = () => setIsDesktop(mediaQuery.matches);
+    update();
+
+    if (typeof mediaQuery.addEventListener === 'function') {
+      mediaQuery.addEventListener('change', update);
+      return () => mediaQuery.removeEventListener('change', update);
+    }
+
+    mediaQuery.addListener(update);
+    return () => mediaQuery.removeListener(update);
+  }, []);
+
+  return isDesktop;
 }
 
 export default function GameSessionPage({ params }: { params: Promise<{ sessionId: string }> }) {
@@ -90,6 +121,7 @@ export function GameSessionContent({ sessionId }: { sessionId: string }) {
   const stageLabel = currentStage?.label ?? null;
   const t = useTranslations('Game');
   const router = useRouter();
+  const isDesktop = useIsDesktop();
 
   const defaultRecommendedActions = useCallback(() => [
     t('defaultActions.lookAround'),
@@ -341,7 +373,7 @@ export function GameSessionContent({ sessionId }: { sessionId: string }) {
       ) : null}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 mt-4">
-        <div className="lg:col-span-2 space-y-4">
+        <div className={isDesktop === true ? 'lg:col-span-2 space-y-4' : 'space-y-4'}>
           <NarrationPanel narration={currentNarration} isStreaming={isStreaming} isComplete={isComplete} streamingDuration={streamingDuration} stageLabel={stageLabel} fallbackNotice={streamFallbackNotice} />
           {/* TurnStageStatus removed - stage display is now integrated into NarrationPanel */}
           {!terminalOutcome ? (
@@ -362,7 +394,8 @@ export function GameSessionContent({ sessionId }: { sessionId: string }) {
           ) : null}
 
           {/* Mobile: Collapsible State and Log sections below main content */}
-          <div className="lg:hidden space-y-4 pt-2">
+          {isDesktop === false ? (
+            <div data-testid="mobile-panel-tree" className="space-y-4 pt-2">
             <CollapsibleSection
               id="mobile-state-section"
               title={t('characterState')}
@@ -413,17 +446,15 @@ export function GameSessionContent({ sessionId }: { sessionId: string }) {
               </div>
             </CollapsibleSection>
 
-            <QuestJournalEntryPoint sessionId={sessionId}>
-              <CollapsibleSection
-                id="mobile-quest-section"
-                title={t('questJournal')}
-                defaultOpen={false}
-              >
-                <div className="px-4 pb-4">
-          <QuestJournalEntryPoint sessionId={sessionId} />
-                </div>
-              </CollapsibleSection>
-            </QuestJournalEntryPoint>
+            <CollapsibleSection
+              id="mobile-quest-section"
+              title={t('questJournal')}
+              defaultOpen={false}
+            >
+              <div className="px-4 pb-4">
+                <QuestJournalPanel sessionId={sessionId} />
+              </div>
+            </CollapsibleSection>
 
             <CollapsibleSection
               id="mobile-relationship-section"
@@ -434,22 +465,25 @@ export function GameSessionContent({ sessionId }: { sessionId: string }) {
                 <RelationshipPanel sessionId={sessionId} />
               </div>
             </CollapsibleSection>
-           </div>
-         </div>
+            </div>
+          ) : null}
+        </div>
 
         {/* Desktop: Side panel with State and Log */}
-        <div className="hidden lg:block space-y-4">
-          <StatePanel snapshot={snapshot} />
-          <InventoryPanel sessionId={sessionId} />
-          <LocationMapPanel sessionId={sessionId} currentLocationId={currentLocationId} />
-          <LogPanel
-            entries={logEntries}
-            selectedEntryId={selectedLogEntryId}
-            onSelectEntry={(entry) => setSelectedLogEntryId(entry.id)}
-          />
-          <QuestJournalPanel sessionId={sessionId} />
-          <RelationshipPanel sessionId={sessionId} />
-        </div>
+        {isDesktop === true ? (
+          <div data-testid="desktop-panel-tree" className="space-y-4">
+            <StatePanel snapshot={snapshot} />
+            <InventoryPanel sessionId={sessionId} />
+            <LocationMapPanel sessionId={sessionId} currentLocationId={currentLocationId} />
+            <LogPanel
+              entries={logEntries}
+              selectedEntryId={selectedLogEntryId}
+              onSelectEntry={(entry) => setSelectedLogEntryId(entry.id)}
+            />
+            <QuestJournalPanel sessionId={sessionId} />
+            <RelationshipPanel sessionId={sessionId} />
+          </div>
+        ) : null}
       </div>
     </div>
   );

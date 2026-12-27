@@ -7,7 +7,7 @@ an immutable boundary between content validation and the simulation kernel.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from types import MappingProxyType
 from typing import Any, Mapping, Optional, Tuple
@@ -94,10 +94,10 @@ class CompiledContentRulesData:
     initial_state: Mapping[str, Any]
     # Schema 3 / engine rules 2 additions. Empty for legacy rules 1 bundles.
     engine_rules_version: int = 1
-    lore: Mapping[str, Mapping[str, Any]] = MappingProxyType({})
-    interactions: Mapping[str, Mapping[str, Any]] = MappingProxyType({})
+    lore: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
+    interactions: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
     initial_beliefs: Tuple[Mapping[str, Any], ...] = ()
-    outcomes: Mapping[str, Mapping[str, Any]] = MappingProxyType({})
+    outcomes: Mapping[str, Mapping[str, Any]] = field(default_factory=lambda: MappingProxyType({}))
     abilities: Tuple[Mapping[str, Any], ...] = ()
     events: Tuple[Mapping[str, Any], ...] = ()
     # Schema 4 / engine rules 3 additions. Empty for rules 1/2 bundles, where
